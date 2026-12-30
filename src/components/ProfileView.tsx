@@ -48,6 +48,7 @@ import {
 import { Avatar } from './Avatar';
 import { ConnectionsView, type ConnectionsTab } from './ConnectionsView';
 import { EditProfileView } from './EditProfileView';
+import { FindPeopleView } from './FindPeopleView';
 import { PostCard } from './PostCard';
 import { StoryComposerModal } from './StoryComposerModal';
 import { StoryViewerModal } from './StoryViewerModal';
@@ -118,6 +119,7 @@ export function ProfileView({
   const [noteDraft, setNoteDraft] = useState('');
   const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
   const [connectionsTab, setConnectionsTab] = useState<ConnectionsTab | null>(null);
+  const [findPeopleOpen, setFindPeopleOpen] = useState(false);
 
   // Real Firestore data
   const [posts, setPosts] = useState<PostItem[]>([]);
@@ -346,9 +348,9 @@ export function ProfileView({
       <header className="h-14 px-3 sm:px-5 flex items-center justify-between shrink-0 bg-white">
         <button
           type="button"
-          onClick={() => setConnectionsTab('suggested')}
-          aria-label="Kişi ekle ve önerilen üyeler"
-          title="Kişi keşfet"
+          onClick={() => setFindPeopleOpen(true)}
+          aria-label="Kişileri bulun"
+          title="Kişileri bulun"
           className="relative w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
         >
           <UserPlus className="w-[22px] h-[22px]" strokeWidth={1.9} />
@@ -1010,6 +1012,25 @@ export function ProfileView({
           initialFollowing={followingRelations}
           initialFollowers={followerRelations}
           onClose={() => setConnectionsTab(null)}
+          onOpenFindPeople={() => {
+            setConnectionsTab(null);
+            setFindPeopleOpen(true);
+          }}
+          onRelationsChanged={(nextFollowing, nextFollowers) => {
+            setFollowingRelations(nextFollowing);
+            setFollowerRelations(nextFollowers);
+          }}
+        />
+      )}
+
+      {/* Find People Full-Screen View (Kişileri bulun) */}
+      {findPeopleOpen && (
+        <FindPeopleView
+          profile={profile}
+          members={members}
+          initialFollowing={followingRelations}
+          initialFollowers={followerRelations}
+          onClose={() => setFindPeopleOpen(false)}
           onRelationsChanged={(nextFollowing, nextFollowers) => {
             setFollowingRelations(nextFollowing);
             setFollowerRelations(nextFollowers);

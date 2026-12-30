@@ -1,0 +1,608 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  Copy,
+  Forward,
+  Heart,
+  Info,
+  Link2,
+  Loader2,
+  QrCode,
+  Radio,
+  Search,
+  Users,
+  X,
+} from 'lucide-react';
+import type { FollowRelation, PostItem, PublicProfile } from '../types';
+import { mapFirestoreError } from '../lib/firestoreErrors';
+import {
+  fetchFollowerRelations,
+  fetchFollowingRelations,
+  fetchPublicMembers,
+  fetchPublicPosts,
+  followMember,
+  unfollowMember,
+} from '../services/socialService';
+import { Avatar } from './Avatar';
+
+interface FindPeopleViewProps {
+  profile: PublicProfile;
+  members: PublicProfile[];
+  initialFollowing: FollowRelation[];
+  initialFollowers: FollowRelation[];
+  onClose: () => void;
+  onRelationsChanged: (nextFollowing: FollowRelation[], nextFollowers: FollowRelation[]) => void;
+}
+
+export function FindPeopleView({
+  profile,
+  members: initialMembers,
+  initialFollowing,
+  initialFollowers,
+  onClose,
+  onRelationsChanged,
+}: FindPeopleViewProps) {
+  const [members, setMembers] = useState<PublicProfile[]>(initialMembers);
+  const [following, setFollowing] = useState<FollowRelation[]>(initialFollowing);
+  const [followers, setFollowers] = useState<FollowRelation[]>(initialFollowers);
+  const [posts, setPosts] = useState<PostItem[]>([]);
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [copiedHandle, setCopiedHandle] = useState(false);
+  const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const suggestedSectionRef = useRef<HTMLElement>(null);
+
+  const profileShareUrl =
+    typeof window !== 'undefined' && window.location.origin
+      ? `${window.location.origin}/@${profile.username}`
+      : `https://orbitsohbet.app/@${profile.username}`;
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2400);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [memberList, postList, followingList, followerList] = await Promise.all([
+          fetchPublicMembers(),
+          fetchPublicPosts('Tümü').catch(() => [] as PostItem[]),
+          fetchFollowingRelations(profile.uid).catch(() => initialFollowing),
+          fetchFollowerRelations(profile.uid).catch(() => initialFollowers),
+        ]);
+        if (!active) return;
+        setMembers(memberList.filter((m) => m.uid !== profile.uid));
+        setPosts(postList);
+        setFollowing(followingList);
+        setFollowers(followerList);
+        onRelationsChanged(followingList, followerList);
+      } catch (err) {
+        if (!active) return;
+        setError(mapFirestoreError(err, 'Üyeler yüklenemedi. Lütfen tekrar deneyin.'));
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.uid]);
+
+  const followingIds = useMemo(
+    () => new Set(following.map((r) => r.followingId)),
+    [following],
+  );
+  const followerIds = useMemo(
+    () => new Set(followers.map((r) => r.followerId)),
+    [followers],
+  );
+
+  const postsByAuthor = useMemo(() => {
+    const map = new Map<string, PostItem[]>();
+    for (const post of posts) {
+      const list = map.get(post.authorId) ?? [];
+      if (list.length < 4) list.push(post);
+      map.set(post.authorId, list);
+    }
+    return map;
+  }, [posts]);
+
+  const suggestedAccounts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const base = members.filter((m) => {
+      if (dismissedIds.has(m.uid)) return false;
+      if (q) {
+        return (
+          m.displayName.toLowerCase().includes(q) ||
+          m.username.toLowerCase().includes(q)
+        );
+      }
+      return !followingIds.has(m.uid);
+    });
+
+    // Prioritize members who already follow you, then by post activity
+    return [...base].sort((a, b) => {
+      const aFollowsMe = followerIds.has(a.uid) ? 1 : 0;
+      const bFollowsMe = followerIds.has(b.uid) ? 1 : 0;
+      if (aFollowsMe !== bFollowsMe) return bFollowsMe - aFollowsMe;
+      return b.postsCount - a.postsCount;
+    });
+  }, [members, dismissedIds, search, followingIds, followerIds]);
+
+  const handleToggleFollow = async (target: PublicProfile) => {
+    if (busyUid) return;
+    setError(null);
+    setBusyUid(target.uid);
+    const isFollowing = followingIds.has(target.uid);
+    try {
+      if (isFollowing) {
+        await unfollowMember(profile.uid, target.uid);
+        const nextFollowing = following.filter((r) => r.followingId !== target.uid);
+        setFollowing(nextFollowing);
+        onRelationsChanged(nextFollowing, followers);
+        setToast(`${target.displayName} takipten çıkarıldı.`);
+      } else {
+        await followMember(profile.uid, target.uid);
+        const nextFollowing: FollowRelation[] = [
+          {
+            id: `${profile.uid}_${target.uid}`,
+            followerId: profile.uid,
+            followingId: target.uid,
+            createdAt: null,
+          },
+          ...following.filter((r) => r.followingId !== target.uid),
+        ];
+        setFollowing(nextFollowing);
+        onRelationsChanged(nextFollowing, followers);
+        setToast(`${target.displayName} takip ediliyor.`);
+      }
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Takip işlemi tamamlanamadı.'));
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleCopyProfileLink = async (message = 'Profil bağlantısı kopyalandı.') => {
+    try {
+      await navigator.clipboard.writeText(profileShareUrl);
+      setToast(message);
+    } catch {
+      setToast('Bağlantı kopyalanamadı.');
+    }
+  };
+
+  const handleInviteShare = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${profile.displayName} — Orbit Sohbet`,
+          text: `Orbit Sohbet'te beni @${profile.username} kullanıcı adıyla bul!`,
+          url: profileShareUrl,
+        });
+        return;
+      } catch {
+        // Fallback to clipboard if share cancelled or unsupported
+      }
+    }
+    await handleCopyProfileLink('Davet bağlantısı kopyalandı.');
+  };
+
+  const handleCopyHandle = async () => {
+    try {
+      await navigator.clipboard.writeText(`@${profile.username}`);
+      setCopiedHandle(true);
+      window.setTimeout(() => setCopiedHandle(false), 1800);
+    } catch {
+      // Ignore clipboard errors
+    }
+  };
+
+  const scrollToSuggested = () => {
+    suggestedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const quickActions = [
+    {
+      id: 'discover',
+      title: 'Yeni üyeleri keşfet',
+      subtitle: 'Topluluktaki doğrulanmış profilleri görüntüleyin.',
+      bg: 'bg-[#8B5CF6]',
+      icon: Radio,
+      onClick: scrollToSuggested,
+    },
+    {
+      id: 'qr',
+      title: 'QR kodu kullanın',
+      subtitle: 'Kendi QR kodunuzu gösterin veya paylaşın.',
+      bg: 'bg-[#EE5A36]',
+      icon: QrCode,
+      onClick: () => setQrOpen(true),
+    },
+    {
+      id: 'invite',
+      title: 'Arkadaşlarınızı davet edin',
+      subtitle: 'Bağlanmak için profilinizi paylaşın.',
+      bg: 'bg-[#F5B400]',
+      icon: Forward,
+      onClick: () => void handleInviteShare(),
+    },
+    {
+      id: 'directory',
+      title: 'Topluluk rehberi',
+      subtitle: 'Üyeleri isim veya kullanıcı adıyla arayın.',
+      bg: 'bg-[#22C55E]',
+      icon: Users,
+      onClick: () => searchInputRef.current?.focus(),
+    },
+    {
+      id: 'copy',
+      title: 'Profil bağlantısını kopyala',
+      subtitle: 'Bağlantınızı başka uygulamalarda paylaşın.',
+      bg: 'bg-[#1877F2]',
+      icon: Link2,
+      onClick: () => void handleCopyProfileLink(),
+    },
+  ];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 bg-white flex flex-col"
+    >
+      {toast && (
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-[#12101A] text-white text-xs font-semibold shadow-lg">
+          {toast}
+        </div>
+      )}
+
+      {/* Top Header Bar */}
+      <header className="shrink-0 bg-white">
+        <div className="max-w-[960px] mx-auto h-14 px-3 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Geri"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-6 h-6" strokeWidth={2} />
+          </button>
+
+          <h1 className="text-[17px] font-bold text-[#12101A] tracking-tight">
+            Kişileri bulun
+          </h1>
+
+          <button
+            type="button"
+            onClick={() => setQrOpen(true)}
+            aria-label="QR kodu"
+            title="QR kodu göster"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+          >
+            <QrCode className="w-[21px] h-[21px]" strokeWidth={2} />
+          </button>
+        </div>
+      </header>
+
+      {/* Scrollable Content */}
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-[960px] mx-auto px-3.5 sm:px-5 pt-1 pb-14">
+          {/* Search Bar */}
+          <div className="relative">
+            <Search
+              className="w-[18px] h-[18px] text-[#7B7891] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={2}
+            />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Ada veya kullanıcı adına göre arayın"
+              className="w-full h-11 pl-10 pr-9 rounded-xl bg-[#F4F4F6] text-[14.5px] text-[#12101A] placeholder:text-[#7B7891] outline-none focus:bg-[#EFEFF3] transition-colors"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Aramayı temizle"
+                className="w-6 h-6 rounded-full bg-[#D8D8E2] text-white flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={2.5} />
+              </button>
+            )}
+          </div>
+
+          {/* Quick Action Menu Rows */}
+          {!search.trim() && (
+            <div className="mt-3 space-y-0.5">
+              {quickActions.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={item.onClick}
+                    className="w-full py-2.5 px-1 flex items-center gap-3.5 text-left hover:bg-[#FAFAFC] rounded-2xl transition-colors cursor-pointer"
+                  >
+                    <span
+                      className={`w-12 h-12 rounded-full ${item.bg} text-white flex items-center justify-center shrink-0`}
+                    >
+                      <Icon className="w-[22px] h-[22px]" strokeWidth={2.1} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[15.5px] font-bold text-[#12101A] leading-snug">
+                        {item.title}
+                      </p>
+                      <p className="text-[13px] text-[#7B7891] leading-snug mt-0.5">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Error Banner */}
+          {error && (
+            <div className="mt-4 flex items-start gap-2.5 p-3 rounded-xl bg-red-50 border border-red-200/80 text-red-800 text-[13px]">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Suggested Accounts Section */}
+          <section ref={suggestedSectionRef} className="mt-6">
+            <div className="flex items-center gap-1.5 mb-3 relative">
+              <h2 className="text-[15px] font-bold text-[#12101A]">
+                {search.trim() ? 'Arama sonuçları' : 'Önerilen hesaplar'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setInfoOpen((prev) => !prev)}
+                aria-label="Öneriler hakkında bilgi"
+                className="text-[#8A889E] hover:text-[#12101A] cursor-pointer"
+              >
+                <Info className="w-4 h-4" />
+              </button>
+              {infoOpen && (
+                <div className="ml-2 px-3 py-1.5 rounded-lg bg-[#12101A] text-white text-[11.5px] font-medium">
+                  Henüz takip etmediğiniz doğrulanmış topluluk üyeleri listelenir.
+                </div>
+              )}
+            </div>
+
+            {loading ? (
+              <div className="py-12 flex items-center justify-center gap-2 text-xs text-[#7B7891]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Yükleniyor...</span>
+              </div>
+            ) : suggestedAccounts.length === 0 ? (
+              <p className="py-10 text-center text-[13.5px] text-[#7B7891]">
+                {search.trim()
+                  ? 'Aramanızla eşleşen üye bulunamadı.'
+                  : 'Şu an önerilecek yeni hesap bulunmuyor.'}
+              </p>
+            ) : (
+              <div className="space-y-6">
+                {suggestedAccounts.map((member) => {
+                  const isFollowing = followingIds.has(member.uid);
+                  const isFollower = followerIds.has(member.uid);
+                  const isBusy = busyUid === member.uid;
+                  const memberPosts = postsByAuthor.get(member.uid) ?? [];
+
+                  return (
+                    <div key={member.uid} className="space-y-3">
+                      <div className="flex items-center gap-3">
+                        <div className="shrink-0 p-[2px] rounded-full bg-gradient-to-tr from-[#25F4EE] to-[#0E9FA5]">
+                          <div className="p-[2px] bg-white rounded-full">
+                            <Avatar
+                              name={member.displayName}
+                              src={member.photoURL}
+                              size="md"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[15.5px] font-bold text-[#12101A] truncate leading-snug">
+                            {member.displayName}
+                          </p>
+                          <p className="text-[13px] text-[#7B7891] truncate leading-snug">
+                            @{member.username}
+                          </p>
+                          <p className="text-[12.5px] text-[#7B7891] truncate leading-snug mt-0.5">
+                            {isFollower
+                              ? 'Sizi takip ediyor'
+                              : member.bio || `${Math.max(0, member.postsCount)} gönderi`}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleFollow(member)}
+                            className={`h-9 min-w-[100px] px-4 rounded-full text-[13.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center ${
+                              isFollowing
+                                ? 'bg-[#F1F1F4] hover:bg-[#E6E6EC] text-[#12101A]'
+                                : 'bg-[#FE2C55] hover:bg-[#E4254B] text-white'
+                            }`}
+                          >
+                            {isBusy ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : isFollowing ? (
+                              isFollower ? (
+                                'Arkadaşlar'
+                              ) : (
+                                'Takip ediliyor'
+                              )
+                            ) : isFollower ? (
+                              'Geri takip et'
+                            ) : (
+                              'Takip et'
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDismissedIds((prev) => {
+                                const next = new Set(prev);
+                                next.add(member.uid);
+                                return next;
+                              })
+                            }
+                            aria-label={`${member.displayName} önerisini gizle`}
+                            className="w-8 h-8 rounded-full flex items-center justify-center text-[#8A889E] hover:bg-[#F4F4F6] hover:text-[#12101A] cursor-pointer"
+                          >
+                            <X className="w-4 h-4" strokeWidth={2.2} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Real Recent Post Preview Strip (matching screenshot rhythm) */}
+                      {memberPosts.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {memberPosts.map((post) => (
+                            <button
+                              key={post.id}
+                              type="button"
+                              onClick={() => setSelectedPost(post)}
+                              className="aspect-[3/4] rounded-md bg-gradient-to-br from-[#F6F5FA] to-[#ECEAF4] hover:from-[#EFECFB] hover:to-[#E4DEF7] p-3 flex flex-col justify-between text-left transition-colors cursor-pointer overflow-hidden"
+                            >
+                              <span className="text-[10px] font-semibold text-[#34237A] uppercase tracking-wide truncate">
+                                {post.category}
+                              </span>
+                              <p className="text-[12px] font-medium text-[#1E1B2E] line-clamp-5 leading-snug break-words">
+                                {post.content}
+                              </p>
+                              <span className="inline-flex items-center gap-1 text-[11px] text-[#6B6880] tabular-nums">
+                                <Heart className="w-3 h-3" />
+                                {Math.max(0, post.likesCount)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {/* QR Code Modal */}
+      {qrOpen && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setQrOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[320px] bg-white rounded-2xl p-6 text-center shadow-2xl"
+          >
+            <div className="flex justify-center mb-3">
+              <Avatar name={profile.displayName} src={profile.photoURL} size="lg" />
+            </div>
+            <h2 className="font-display text-lg font-bold text-[#12101A]">
+              {profile.displayName}
+            </h2>
+            <p className="text-sm font-mono text-[#7B7891] mt-0.5">
+              @{profile.username}
+            </p>
+            <div className="mt-4 p-4 rounded-2xl bg-[#F5F5F9] flex items-center justify-center">
+              <QrCode className="w-24 h-24 text-[#12101A]" strokeWidth={1.5} />
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopyHandle()}
+              className="w-full h-10 mt-4 rounded-full bg-[#12101A] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {copiedHandle ? (
+                <>
+                  <Check className="w-3.5 h-3.5" /> Kopyalandı
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" /> Kullanıcı adını kopyala
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Post Preview Modal */}
+      {selectedPost && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setSelectedPost(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[420px] bg-white rounded-2xl p-5 shadow-2xl space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Avatar
+                  name={selectedPost.authorName}
+                  src={selectedPost.authorPhotoURL}
+                  size="sm"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#12101A] truncate">
+                    {selectedPost.authorName}
+                  </p>
+                  <p className="text-xs text-[#7B7891] truncate">
+                    @{selectedPost.authorUsername}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPost(null)}
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-full hover:bg-[#F5F5F9] flex items-center justify-center text-[#5A576C] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <span className="inline-block text-[11px] font-semibold text-[#34237A] bg-[#F2EEFF] px-2.5 py-0.5 rounded-full">
+              {selectedPost.category}
+            </span>
+            <p className="text-[14.5px] text-[#1E1B2E] leading-relaxed whitespace-pre-wrap break-words">
+              {selectedPost.content}
+            </p>
+            <div className="pt-2 border-t border-[#F0F0F5] flex items-center gap-1.5 text-xs text-[#6B6880] tabular-nums">
+              <Heart className="w-3.5 h-3.5" />
+              <span>{Math.max(0, selectedPost.likesCount)} beğeni</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

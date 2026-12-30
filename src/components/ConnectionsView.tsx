@@ -35,6 +35,7 @@ interface ConnectionsViewProps {
   initialFollowers: FollowRelation[];
   activeStoryAuthorIds?: Set<string>;
   onClose: () => void;
+  onOpenFindPeople?: () => void;
   onRelationsChanged: (nextFollowing: FollowRelation[], nextFollowers: FollowRelation[]) => void;
 }
 
@@ -52,6 +53,7 @@ export function ConnectionsView({
   initialFollowers,
   activeStoryAuthorIds,
   onClose,
+  onOpenFindPeople,
   onRelationsChanged,
 }: ConnectionsViewProps) {
   const [activeTab, setActiveTab] = useState<ConnectionsTab>(initialTab);
@@ -441,9 +443,9 @@ export function ConnectionsView({
 
           <button
             type="button"
-            onClick={() => switchTab('suggested')}
-            aria-label="Kişi keşfet"
-            title="Önerilen üyeler"
+            onClick={() => (onOpenFindPeople ? onOpenFindPeople() : switchTab('suggested'))}
+            aria-label="Kişileri bulun"
+            title="Kişileri bulun"
             className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
           >
             <UserPlus className="w-[22px] h-[22px]" strokeWidth={1.9} />
