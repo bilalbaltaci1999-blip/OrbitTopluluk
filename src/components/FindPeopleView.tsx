@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Check,
+  ChevronRight,
   Copy,
   Forward,
   Heart,
@@ -11,6 +12,7 @@ import {
   Loader2,
   QrCode,
   Radio,
+  ScanLine,
   Search,
   Users,
   X,
@@ -298,7 +300,7 @@ export function FindPeopleView({
             title="QR kodu göster"
             className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
           >
-            <QrCode className="w-[21px] h-[21px]" strokeWidth={2} />
+            <ScanLine className="w-[22px] h-[22px]" strokeWidth={2} />
           </button>
         </div>
       </header>
@@ -357,6 +359,7 @@ export function FindPeopleView({
                         {item.subtitle}
                       </p>
                     </div>
+                    <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0" strokeWidth={2} />
                   </button>
                 );
               })}
