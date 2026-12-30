@@ -50,6 +50,7 @@ import { ConnectionsView, type ConnectionsTab } from './ConnectionsView';
 import { EditProfileView } from './EditProfileView';
 import { FindPeopleView } from './FindPeopleView';
 import { PostCard } from './PostCard';
+import { ProfileQrModal } from './ProfileQrModal';
 import { StoryComposerModal } from './StoryComposerModal';
 import { StoryViewerModal } from './StoryViewerModal';
 
@@ -112,7 +113,6 @@ export function ProfileView({
   // Quick sheets & modals
   const [menuOpen, setMenuOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
-  const [copiedHandle, setCopiedHandle] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
   const [profileNote, setProfileNote] = useState(() => loadProfileNote(profile.uid));
@@ -295,16 +295,6 @@ export function ProfileView({
     setProfileNote(trimmed);
     saveProfileNote(profile.uid, trimmed);
     setNoteOpen(false);
-  };
-
-  const handleCopyHandle = async () => {
-    try {
-      await navigator.clipboard.writeText(`@${profile.username}`);
-      setCopiedHandle(true);
-      window.setTimeout(() => setCopiedHandle(false), 1800);
-    } catch {
-      // Ignore clipboard permission errors
-    }
   };
 
   const handleShareProfile = async () => {
@@ -911,45 +901,9 @@ export function ProfileView({
         </div>
       )}
 
-      {/* QR / Handle Modal */}
+      {/* Full-Screen Glowing Profile QR Code Modal */}
       {qrOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
-          onClick={() => setQrOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[320px] bg-white rounded-2xl p-6 text-center shadow-2xl"
-          >
-            <div className="flex justify-center mb-3">
-              <Avatar name={profile.displayName} src={profile.photoURL} size="lg" />
-            </div>
-            <h2 className="font-display text-lg font-bold text-[#1E1B2E]">
-              {profile.displayName}
-            </h2>
-            <p className="text-sm font-mono text-[#7B7891] mt-0.5">
-              @{profile.username}
-            </p>
-            <div className="mt-4 p-4 rounded-2xl bg-[#F5F5F9] flex items-center justify-center">
-              <QrCode className="w-24 h-24 text-[#1E1B2E]" strokeWidth={1.5} />
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleCopyHandle()}
-              className="w-full h-10 mt-4 rounded-full bg-[#1E1B2E] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              {copiedHandle ? (
-                <>
-                  <Check className="w-3.5 h-3.5" /> Kopyalandı
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" /> Kullanıcı adını kopyala
-                </>
-              )}
-            </button>
-          </div>
-        </div>
+        <ProfileQrModal profile={profile} onClose={() => setQrOpen(false)} />
       )}
 
       {/* Hamburger Menu Sheet (includes Sign Out) */}

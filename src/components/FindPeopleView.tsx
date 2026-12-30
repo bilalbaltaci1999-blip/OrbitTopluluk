@@ -2,9 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
-  Check,
   ChevronRight,
-  Copy,
   Forward,
   Heart,
   Info,
@@ -28,6 +26,7 @@ import {
   unfollowMember,
 } from '../services/socialService';
 import { Avatar } from './Avatar';
+import { ProfileQrModal } from './ProfileQrModal';
 
 interface FindPeopleViewProps {
   profile: PublicProfile;
@@ -59,7 +58,6 @@ export function FindPeopleView({
   const [toast, setToast] = useState<string | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
-  const [copiedHandle, setCopiedHandle] = useState(false);
   const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -206,16 +204,6 @@ export function FindPeopleView({
       }
     }
     await handleCopyProfileLink('Davet bağlantısı kopyalandı.');
-  };
-
-  const handleCopyHandle = async () => {
-    try {
-      await navigator.clipboard.writeText(`@${profile.username}`);
-      setCopiedHandle(true);
-      window.setTimeout(() => setCopiedHandle(false), 1800);
-    } catch {
-      // Ignore clipboard errors
-    }
   };
 
   const scrollToSuggested = () => {
@@ -517,45 +505,9 @@ export function FindPeopleView({
         </div>
       </div>
 
-      {/* QR Code Modal */}
+      {/* Full-Screen Glowing Profile QR Code Modal */}
       {qrOpen && (
-        <div
-          className="fixed inset-0 z-[60] bg-black/45 flex items-center justify-center p-4"
-          onClick={() => setQrOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[320px] bg-white rounded-2xl p-6 text-center shadow-2xl"
-          >
-            <div className="flex justify-center mb-3">
-              <Avatar name={profile.displayName} src={profile.photoURL} size="lg" />
-            </div>
-            <h2 className="font-display text-lg font-bold text-[#12101A]">
-              {profile.displayName}
-            </h2>
-            <p className="text-sm font-mono text-[#7B7891] mt-0.5">
-              @{profile.username}
-            </p>
-            <div className="mt-4 p-4 rounded-2xl bg-[#F5F5F9] flex items-center justify-center">
-              <QrCode className="w-24 h-24 text-[#12101A]" strokeWidth={1.5} />
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleCopyHandle()}
-              className="w-full h-10 mt-4 rounded-full bg-[#12101A] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              {copiedHandle ? (
-                <>
-                  <Check className="w-3.5 h-3.5" /> Kopyalandı
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" /> Kullanıcı adını kopyala
-                </>
-              )}
-            </button>
-          </div>
-        </div>
+        <ProfileQrModal profile={profile} onClose={() => setQrOpen(false)} />
       )}
 
       {/* Post Preview Modal */}
