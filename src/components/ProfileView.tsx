@@ -3,6 +3,7 @@ import {
   Calendar,
   MapPin,
   Pencil,
+  Plus,
   Check,
   X,
   Loader2,
@@ -10,12 +11,20 @@ import {
   LogOut,
   Trash2,
 } from 'lucide-react';
-import type { PostCategory, PostItem, PublicProfile, StoryHighlight } from '../types';
+import type {
+  PostCategory,
+  PostItem,
+  PublicProfile,
+  StoryHighlight,
+  StoryItem,
+} from '../types';
 import { LIMITS, validateDisplayName, validatePhotoUrl } from '../lib/validation';
 import { getStoryThemeClass } from '../lib/storyThemes';
 import {
   deletePost,
   deleteStoryHighlight,
+  fetchMyStories,
+  fetchPublicMembers,
   fetchUserHighlights,
   fetchUserLikedPostIds,
   fetchUserPosts,
@@ -25,6 +34,8 @@ import {
 } from '../services/socialService';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
+import { StoryComposerModal } from './StoryComposerModal';
+import { StoryViewerModal } from './StoryViewerModal';
 
 interface ProfileViewProps {
   profile: PublicProfile;
@@ -52,22 +63,30 @@ export function ProfileView({
 
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [highlights, setHighlights] = useState<StoryHighlight[]>([]);
+  const [myStories, setMyStories] = useState<StoryItem[]>([]);
+  const [members, setMembers] = useState<PublicProfile[]>([]);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [loadingPosts, setLoadingPosts] = useState(true);
   const [deletingHighlightId, setDeletingHighlightId] = useState<string | null>(null);
+  const [storyComposerOpen, setStoryComposerOpen] = useState(false);
+  const [storyViewerOpen, setStoryViewerOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       setLoadingPosts(true);
       try {
-        const [list, highlightList] = await Promise.all([
+        const [list, highlightList, storyList, memberList] = await Promise.all([
           fetchUserPosts(profile.uid),
           fetchUserHighlights(profile.uid).catch(() => [] as StoryHighlight[]),
+          fetchMyStories(profile.uid).catch(() => [] as StoryItem[]),
+          fetchPublicMembers().catch(() => [] as PublicProfile[]),
         ]);
         if (!active) return;
         setPosts(list);
         setHighlights(highlightList);
+        setMyStories(storyList);
+        setMembers(memberList.filter((m) => m.uid !== profile.uid));
         const liked = await fetchUserLikedPostIds(
           list.map((p) => p.id),
           profile.uid,
@@ -186,13 +205,45 @@ export function ProfileView({
         </div>
 
         <div className="px-6 pb-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 mb-5 relative z-10">
-            <Avatar
-              name={profile.displayName}
-              src={profile.photoURL}
-              size="xl"
-              className="ring-4 ring-white"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-14 mb-5 relative z-10">
+            <div className="relative w-fit shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  myStories.length > 0
+                    ? setStoryViewerOpen(true)
+                    : setStoryComposerOpen(true)
+                }
+                aria-label={myStories.length > 0 ? 'Hikâyeni görüntüle' : 'Hikâyeye ekle'}
+                title={myStories.length > 0 ? 'Hikâyeni görüntüle' : 'Hikâye ekle'}
+                className="block rounded-full cursor-pointer group"
+              >
+                <div
+                  className={`p-[3px] rounded-full transition-transform group-hover:scale-[1.02] ${
+                    myStories.length > 0
+                      ? 'bg-gradient-to-tr from-[#34237A] via-[#E56B2E] to-[#F59E0B]'
+                      : 'bg-white shadow-sm ring-1 ring-[#E6E6EE] group-hover:ring-[#34237A]/40'
+                  }`}
+                >
+                  <div className="p-[3px] bg-white rounded-full">
+                    <Avatar
+                      name={profile.displayName}
+                      src={profile.photoURL}
+                      size="xl"
+                    />
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStoryComposerOpen(true)}
+                aria-label="Hikâyeye ekle"
+                title="Hikâyeye ekle"
+                className="absolute bottom-1 right-1 w-7 h-7 rounded-full bg-[#34237A] hover:bg-[#291A63] text-white ring-[3px] ring-white flex items-center justify-center cursor-pointer transition-colors shadow-xs"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.75} />
+              </button>
+            </div>
             {!editing && (
               <div className="flex items-center gap-2 self-start sm:self-auto">
                 <button
@@ -447,6 +498,40 @@ export function ProfileView({
           ))
         )}
       </div>
+
+      {/* Story Composer Modal */}
+      {storyComposerOpen && (
+        <StoryComposerModal
+          profile={profile}
+          myStories={myStories}
+          onClose={() => setStoryComposerOpen(false)}
+          onStoryPublished={(created) => {
+            setMyStories((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+          }}
+          onStoryDeleted={(storyId) => {
+            setMyStories((prev) => prev.filter((s) => s.id !== storyId));
+          }}
+        />
+      )}
+
+      {/* Story Viewer Modal */}
+      {storyViewerOpen && myStories.length > 0 && (
+        <StoryViewerModal
+          stories={myStories}
+          currentUser={profile}
+          members={members}
+          onClose={() => setStoryViewerOpen(false)}
+          onStoryDeleted={(storyId) => {
+            setMyStories((prev) => prev.filter((s) => s.id !== storyId));
+          }}
+          onStoryUpdated={(updated) => {
+            setMyStories((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+          }}
+          onHighlightCreated={(created) => {
+            setHighlights((prev) => [created, ...prev.filter((h) => h.id !== created.id)]);
+          }}
+        />
+      )}
     </div>
   );
 }
