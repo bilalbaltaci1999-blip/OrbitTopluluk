@@ -36,6 +36,8 @@ export default function App() {
   const [verificationTick, setVerificationTick] = useState(0);
 
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileRetryTick, setProfileRetryTick] = useState(0);
   const [profile, setProfile] = useState<PublicProfile | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>('feed');
@@ -51,6 +53,7 @@ export default function App() {
       setAuthReady(true);
       if (!firebaseUser) {
         setProfile(null);
+        setProfileError(null);
         setPosts([]);
         setLikedIds(new Set());
         setActiveView('feed');
@@ -65,9 +68,16 @@ export default function App() {
     let cancelled = false;
     const loadProfile = async () => {
       setProfileLoading(true);
+      setProfileError(null);
       try {
         const fetched = await fetchUserProfile(user.uid);
         if (!cancelled) setProfile(fetched);
+      } catch {
+        if (!cancelled) {
+          setProfileError(
+            'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.',
+          );
+        }
       } finally {
         if (!cancelled) setProfileLoading(false);
       }
@@ -76,7 +86,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, verificationTick]);
+  }, [authReady, user, verificationTick, profileRetryTick]);
 
   const loadFeed = useCallback(async () => {
     if (!user || !profile) return;
@@ -171,6 +181,43 @@ export default function App() {
           setVerificationTick((n) => n + 1);
         }}
       />
+    );
+  }
+
+  if (profileError) {
+    return (
+      <div className="min-h-screen bg-[#F5F5F9] flex items-center justify-center p-5">
+        <div className="max-w-sm w-full bg-white border border-[#E6E6EE] rounded-2xl p-8 text-center">
+          <img
+            src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
+            alt="Orbit Sohbet"
+            className="w-14 h-14 rounded-2xl object-cover mx-auto mb-4 ring-4 ring-[#34237A]/10"
+          />
+          <h1 className="font-display text-xl font-semibold text-[#1E1B2E] mb-2">
+            Bağlantı kurulamadı
+          </h1>
+          <p className="text-[13px] text-[#6B6880] leading-relaxed mb-6">
+            {profileError}
+          </p>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setProfileRetryTick((n) => n + 1)}
+              className="w-full h-11 flex items-center justify-center gap-2 bg-[#34237A] hover:bg-[#291A63] text-white text-sm font-medium rounded-xl transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Tekrar Dene
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOut(auth)}
+              className="w-full h-10 text-xs font-medium text-[#6B6880] hover:text-[#1E1B2E] transition-colors cursor-pointer"
+            >
+              Çıkış yap
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 

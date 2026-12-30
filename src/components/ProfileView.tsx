@@ -1,9 +1,22 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Calendar, MapPin, Pencil, Check, X, Loader2, AlertCircle, LogOut } from 'lucide-react';
-import type { PostCategory, PostItem, PublicProfile } from '../types';
+import {
+  Calendar,
+  MapPin,
+  Pencil,
+  Check,
+  X,
+  Loader2,
+  AlertCircle,
+  LogOut,
+  Trash2,
+} from 'lucide-react';
+import type { PostCategory, PostItem, PublicProfile, StoryHighlight } from '../types';
 import { LIMITS, validateDisplayName, validatePhotoUrl } from '../lib/validation';
+import { getStoryThemeClass } from '../lib/storyThemes';
 import {
   deletePost,
+  deleteStoryHighlight,
+  fetchUserHighlights,
   fetchUserLikedPostIds,
   fetchUserPosts,
   togglePostLike,
@@ -38,17 +51,23 @@ export function ProfileView({
   const [error, setError] = useState<string | null>(null);
 
   const [posts, setPosts] = useState<PostItem[]>([]);
+  const [highlights, setHighlights] = useState<StoryHighlight[]>([]);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [loadingPosts, setLoadingPosts] = useState(true);
+  const [deletingHighlightId, setDeletingHighlightId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       setLoadingPosts(true);
       try {
-        const list = await fetchUserPosts(profile.uid);
+        const [list, highlightList] = await Promise.all([
+          fetchUserPosts(profile.uid),
+          fetchUserHighlights(profile.uid).catch(() => [] as StoryHighlight[]),
+        ]);
         if (!active) return;
         setPosts(list);
+        setHighlights(highlightList);
         const liked = await fetchUserLikedPostIds(
           list.map((p) => p.id),
           profile.uid,
@@ -63,6 +82,17 @@ export function ProfileView({
       active = false;
     };
   }, [profile.uid]);
+
+  const handleDeleteHighlight = async (highlightId: string) => {
+    if (deletingHighlightId) return;
+    setDeletingHighlightId(highlightId);
+    try {
+      await deleteStoryHighlight(highlightId);
+      setHighlights((prev) => prev.filter((item) => item.id !== highlightId));
+    } finally {
+      setDeletingHighlightId(null);
+    }
+  };
 
   const handleSave = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -227,7 +257,70 @@ export function ProfileView({
                   </span>{' '}
                   <span className="text-[#6B6880]">Gönderi</span>
                 </div>
+                {highlights.length > 0 && (
+                  <div>
+                    <span className="font-semibold text-[#1E1B2E] tabular-nums">
+                      {highlights.length}
+                    </span>{' '}
+                    <span className="text-[#6B6880]">Öne Çıkan</span>
+                  </div>
+                )}
               </div>
+
+              {highlights.length > 0 && (
+                <div className="mt-5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7B7891] mb-3">
+                    Öne Çıkanlar
+                  </p>
+                  <div className="flex items-start gap-3.5 overflow-x-auto pb-1">
+                    {highlights.map((item) => (
+                      <div
+                        key={item.id}
+                        className="group relative flex flex-col items-center gap-1.5 shrink-0 w-[72px]"
+                      >
+                        <div className="relative p-[2px] rounded-2xl border border-[#E0E0EA] bg-white">
+                          <div
+                            className={`relative w-[64px] h-[64px] rounded-[14px] overflow-hidden flex items-center justify-center p-1.5 ${getStoryThemeClass(
+                              item.coverTheme,
+                            )}`}
+                          >
+                            {item.coverImageURL && (
+                              <img
+                                src={item.coverImageURL}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+                            )}
+                            {item.coverText && (
+                              <span className="relative z-10 text-[9px] font-semibold text-white text-center line-clamp-3 leading-tight drop-shadow">
+                                {item.coverText}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={deletingHighlightId === item.id}
+                            onClick={() => void handleDeleteHighlight(item.id)}
+                            aria-label={`${item.title} öne çıkanını sil`}
+                            title="Öne çıkanı sil"
+                            className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-[#E0E0EA] text-[#6B6880] hover:text-red-600 hover:border-red-200 flex items-center justify-center shadow-xs cursor-pointer disabled:opacity-50"
+                          >
+                            {deletingHighlightId === item.id ? (
+                              <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-2.5 h-2.5" />
+                            )}
+                          </button>
+                        </div>
+                        <span className="text-[11px] font-medium text-[#1E1B2E] truncate w-full text-center">
+                          {item.title}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <form onSubmit={(e) => void handleSave(e)} className="space-y-4">

@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -15,7 +16,7 @@ import {
   type QueryConstraint,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, OperationType, reconnectFirestore } from '../firebase';
 import type {
   AuthProviderKind,
   ChatMessage,
@@ -23,18 +24,44 @@ import type {
   PostCategory,
   PostItem,
   PublicProfile,
+  StoryHighlight,
+  StoryItem,
+  StoryTheme,
+  StoryVisibility,
 } from '../types';
 import { LIMITS } from '../lib/validation';
 
+function isTransientOfflineError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const msg = error.message.toLowerCase();
+  const code = (error as { code?: unknown }).code;
+  return (
+    code === 'unavailable' ||
+    msg.includes('client is offline') ||
+    msg.includes('network-request-failed') ||
+    msg.includes('failed to get document because the client is offline')
+  );
+}
+
 export async function fetchUserProfile(uid: string): Promise<PublicProfile | null> {
   const path = `profiles/${uid}`;
-  try {
-    const snap = await getDoc(doc(db, 'profiles', uid));
-    if (!snap.exists()) return null;
-    return snap.data() as PublicProfile;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+  const maxAttempts = 3;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const snap = await getDoc(doc(db, 'profiles', uid));
+      if (!snap.exists()) return null;
+      return snap.data() as PublicProfile;
+    } catch (error) {
+      if (isTransientOfflineError(error) && attempt < maxAttempts) {
+        await reconnectFirestore();
+        await new Promise((resolve) => window.setTimeout(resolve, 400 * attempt));
+        continue;
+      }
+      handleFirestoreError(error, OperationType.GET, path);
+    }
   }
+  return null;
 }
 
 export async function isUsernameAvailable(username: string): Promise<boolean> {
@@ -375,6 +402,21 @@ export async function createGroupChat(params: {
   }
 }
 
+export async function renameGroupChat(chatId: string, name: string): Promise<string> {
+  const trimmed = name.trim().slice(0, 60);
+  if (!trimmed) throw new Error('Grup adı boş olamaz.');
+  const path = `chats/${chatId}`;
+  try {
+    await updateDoc(doc(db, 'chats', chatId), {
+      name: trimmed,
+      updatedAt: serverTimestamp(),
+    });
+    return trimmed;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export function subscribeToChatMessages(
   chatId: string,
   onMessages: (messages: ChatMessage[]) => void,
@@ -430,5 +472,205 @@ export async function sendChatMessage(params: {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `chats/${params.chatId}/messages`);
+  }
+}
+
+export async function fetchPublicStories(): Promise<StoryItem[]> {
+  const path = 'stories';
+  try {
+    const q = query(collection(db, path), where('visibility', '==', 'public'), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as StoryItem)
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchFriendsStories(): Promise<StoryItem[]> {
+  const path = 'stories';
+  try {
+    const q = query(collection(db, path), where('visibility', '==', 'friends'), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as StoryItem)
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchCloseFriendsStories(uid: string): Promise<StoryItem[]> {
+  const path = 'stories';
+  try {
+    const q = query(
+      collection(db, path),
+      where('visibility', '==', 'close_friends'),
+      where('allowedViewerIds', 'array-contains', uid),
+      limit(60),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as StoryItem)
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createStory(params: {
+  profile: PublicProfile;
+  text: string;
+  theme: StoryTheme;
+  imageURL: string;
+  audioURL?: string;
+  audioTitle?: string;
+}): Promise<StoryItem> {
+  const storyRef = doc(collection(db, 'stories'));
+  const safeText = params.text.trim().slice(0, 280);
+  const safeImageURL = params.imageURL.trim().slice(0, LIMITS.PHOTO_URL_MAX);
+  const safeAudioURL = (params.audioURL ?? '').trim().slice(0, LIMITS.PHOTO_URL_MAX);
+  const safeAudioTitle = (params.audioTitle ?? '').trim().slice(0, 80);
+
+  const batch = writeBatch(db);
+  batch.set(storyRef, {
+    id: storyRef.id,
+    authorId: params.profile.uid,
+    authorName: params.profile.displayName.slice(0, LIMITS.DISPLAY_NAME_MAX),
+    authorUsername: params.profile.username,
+    authorPhotoURL: params.profile.photoURL.slice(0, LIMITS.PHOTO_URL_MAX),
+    text: safeText,
+    theme: params.theme,
+    imageURL: safeImageURL,
+    ...(safeAudioURL ? { audioURL: safeAudioURL, audioTitle: safeAudioTitle } : {}),
+    visibility: 'public',
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    const createdSnap = await getDoc(storyRef);
+    return createdSnap.data() as StoryItem;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `stories/${storyRef.id}`);
+  }
+}
+
+export async function deleteStory(storyId: string): Promise<void> {
+  const path = `stories/${storyId}`;
+  try {
+    await deleteDoc(doc(db, 'stories', storyId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchMyStories(uid: string): Promise<StoryItem[]> {
+  const path = 'stories';
+  try {
+    const q = query(collection(db, path), where('authorId', '==', uid), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as StoryItem)
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateStory(params: {
+  storyId: string;
+  text?: string;
+  visibility?: StoryVisibility;
+  audioURL?: string;
+  audioTitle?: string;
+  allowedViewerIds?: string[];
+}): Promise<void> {
+  const path = `stories/${params.storyId}`;
+  const patch: {
+    text?: string;
+    visibility?: StoryVisibility;
+    audioURL?: string;
+    audioTitle?: string;
+    allowedViewerIds?: string[];
+  } = {};
+  if (typeof params.text === 'string') {
+    patch.text = params.text.trim().slice(0, 280);
+  }
+  if (params.visibility) {
+    patch.visibility = params.visibility;
+  }
+  if (typeof params.audioURL === 'string') {
+    patch.audioURL = params.audioURL.trim().slice(0, LIMITS.PHOTO_URL_MAX);
+  }
+  if (typeof params.audioTitle === 'string') {
+    patch.audioTitle = params.audioTitle.trim().slice(0, 80);
+  }
+  if (Array.isArray(params.allowedViewerIds)) {
+    patch.allowedViewerIds = Array.from(new Set(params.allowedViewerIds)).slice(0, 50);
+  }
+  try {
+    await updateDoc(doc(db, 'stories', params.storyId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function createStoryHighlight(params: {
+  authorId: string;
+  title: string;
+  story: StoryItem;
+}): Promise<StoryHighlight> {
+  const highlightRef = doc(collection(db, 'highlights'));
+  const safeTitle = (params.title.trim() || 'Öne Çıkan').slice(0, 30);
+  const batch = writeBatch(db);
+
+  batch.set(highlightRef, {
+    id: highlightRef.id,
+    authorId: params.authorId,
+    title: safeTitle,
+    coverTheme: params.story.theme,
+    coverImageURL: params.story.imageURL.slice(0, LIMITS.PHOTO_URL_MAX),
+    coverText: params.story.text.slice(0, 120),
+    storyIds: [params.story.id],
+    visibility: 'public',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    const snap = await getDoc(highlightRef);
+    return snap.data() as StoryHighlight;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `highlights/${highlightRef.id}`);
+  }
+}
+
+export async function fetchUserHighlights(authorId: string): Promise<StoryHighlight[]> {
+  const path = 'highlights';
+  try {
+    const q = query(
+      collection(db, path),
+      where('visibility', '==', 'public'),
+      where('authorId', '==', authorId),
+      limit(30),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as StoryHighlight)
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function deleteStoryHighlight(highlightId: string): Promise<void> {
+  const path = `highlights/${highlightId}`;
+  try {
+    await deleteDoc(doc(db, 'highlights', highlightId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

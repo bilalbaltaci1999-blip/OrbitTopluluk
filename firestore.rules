@@ -119,6 +119,40 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidStory(data, storyId) {
+      return data.keys().hasAll(['id', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL', 'text', 'theme', 'imageURL', 'visibility', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL', 'text', 'theme', 'imageURL', 'audioURL', 'audioTitle', 'visibility', 'allowedViewerIds', 'createdAt']) &&
+        isValidId(data.id) && data.id == storyId &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 60 &&
+        isValidUsername(data.authorUsername) &&
+        isValidOptionalUrl(data.authorPhotoURL) &&
+        data.text is string && data.text.size() <= 280 &&
+        data.theme in ['indigo', 'sunset', 'midnight', 'emerald', 'rose'] &&
+        isValidOptionalUrl(data.imageURL) &&
+        (!('audioURL' in data) || isValidOptionalUrl(data.audioURL)) &&
+        (!('audioTitle' in data) || (data.audioTitle is string && data.audioTitle.size() <= 80)) &&
+        (!('allowedViewerIds' in data) || (data.allowedViewerIds is list && data.allowedViewerIds.size() <= 50)) &&
+        (data.text.size() >= 1 || data.imageURL != '') &&
+        data.visibility in ['public', 'friends', 'close_friends', 'private'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidHighlight(data, highlightId) {
+      return data.keys().hasAll(['id', 'authorId', 'title', 'coverTheme', 'coverImageURL', 'coverText', 'storyIds', 'visibility', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'authorId', 'title', 'coverTheme', 'coverImageURL', 'coverText', 'storyIds', 'visibility', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == highlightId &&
+        isValidId(data.authorId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 30 &&
+        data.coverTheme in ['indigo', 'sunset', 'midnight', 'emerald', 'rose'] &&
+        isValidOptionalUrl(data.coverImageURL) &&
+        data.coverText is string && data.coverText.size() <= 120 &&
+        data.storyIds is list && data.storyIds.size() >= 1 && data.storyIds.size() <= 50 &&
+        data.visibility == 'public' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // 1. Private User PII (strictly owner-only)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
@@ -285,8 +319,13 @@ service cloud.firestore {
         incoming().memberIds == existing().memberIds &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().lastMessageSenderId == request.auth.uid &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastMessageSenderId', 'updatedAt']);
+        (
+          (
+            incoming().lastMessageSenderId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastMessageSenderId', 'updatedAt'])
+          ) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+        );
       allow delete: if false;
 
       // 7. Group Chat Messages Subcollection
@@ -314,6 +353,70 @@ service cloud.firestore {
           isValidId(messageId) &&
           existing().senderId == request.auth.uid;
       }
+    }
+
+    // 8. Stories (Herkes, Arkadaşlar, Yakın Arkadaşlar, or Yalnızca siz)
+    match /stories/{storyId} {
+      allow get: if isVerified() &&
+        isValidId(storyId) &&
+        (
+          existing().visibility == 'public' ||
+          existing().visibility == 'friends' ||
+          existing().authorId == request.auth.uid ||
+          (existing().visibility == 'close_friends' && 'allowedViewerIds' in existing() && request.auth.uid in existing().allowedViewerIds)
+        );
+      allow list: if isVerified() &&
+        (
+          resource.data.visibility == 'public' ||
+          resource.data.visibility == 'friends' ||
+          resource.data.authorId == request.auth.uid ||
+          (resource.data.visibility == 'close_friends' && 'allowedViewerIds' in resource.data && request.auth.uid in resource.data.allowedViewerIds)
+        );
+      allow create: if isVerified() &&
+        isValidId(storyId) &&
+        isValidStory(incoming(), storyId) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/profiles/$(request.auth.uid));
+      allow update: if isVerified() &&
+        isValidId(storyId) &&
+        isValidStory(incoming(), storyId) &&
+        existing().authorId == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'visibility', 'audioURL', 'audioTitle', 'allowedViewerIds']);
+      allow delete: if isVerified() &&
+        isValidId(storyId) &&
+        existing().authorId == request.auth.uid;
+    }
+
+    // 9. Story Highlights
+    match /highlights/{highlightId} {
+      allow get: if isVerified() &&
+        isValidId(highlightId) &&
+        existing().visibility == 'public';
+      allow list: if isVerified() &&
+        resource.data.visibility == 'public';
+      allow create: if isVerified() &&
+        isValidId(highlightId) &&
+        isValidHighlight(incoming(), highlightId) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/profiles/$(request.auth.uid));
+      allow update: if isVerified() &&
+        isValidId(highlightId) &&
+        isValidHighlight(incoming(), highlightId) &&
+        existing().authorId == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'coverTheme', 'coverImageURL', 'coverText', 'storyIds', 'updatedAt']);
+      allow delete: if isVerified() &&
+        isValidId(highlightId) &&
+        existing().authorId == request.auth.uid;
     }
   }
 }

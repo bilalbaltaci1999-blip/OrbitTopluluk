@@ -335,6 +335,159 @@
         }
       },
       "required": ["id", "chatId", "senderId", "senderName", "senderUsername", "senderPhotoURL", "text", "createdAt"]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "Public short-form text or https-image story visible to verified members.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Story document ID."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Author Firebase Auth UID."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Denormalized author display name."
+        },
+        "authorUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Denormalized author username."
+        },
+        "authorPhotoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Denormalized author avatar URL."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 280,
+          "description": "Story text caption or headline."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["indigo", "sunset", "midnight", "emerald", "rose"],
+          "description": "Background gradient theme identifier."
+        },
+        "imageURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional external HTTPS image URL."
+        },
+        "audioURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional external HTTPS audio URL for background song."
+        },
+        "audioTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional display title of the attached song."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "friends", "close_friends", "private"],
+          "description": "Visibility scope (Herkes, Arkadaşlar, Yakın Arkadaşlar, or Yalnızca siz)."
+        },
+        "allowedViewerIds": {
+          "type": "array",
+          "maxItems": 50,
+          "items": { "type": "string" },
+          "description": "UIDs selected for Yakın Arkadaşlar visibility."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when published."
+        }
+      },
+      "required": ["id", "authorId", "authorName", "authorUsername", "authorPhotoURL", "text", "theme", "imageURL", "visibility", "createdAt"]
+    },
+    "StoryHighlight": {
+      "title": "StoryHighlight",
+      "description": "Saved story highlight collection displayed on the owner's profile.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Highlight document ID."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Highlight title label."
+        },
+        "coverTheme": {
+          "type": "string",
+          "enum": ["indigo", "sunset", "midnight", "emerald", "rose"],
+          "description": "Fallback gradient theme for the highlight cover."
+        },
+        "coverImageURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional cover image HTTPS URL."
+        },
+        "coverText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Optional snippet shown on text-only highlight covers."
+        },
+        "storyIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": { "type": "string" },
+          "description": "IDs of stories included in this highlight."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Highlight visibility scope."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["id", "authorId", "title", "coverTheme", "coverImageURL", "coverText", "storyIds", "visibility", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -365,6 +518,14 @@
     "/chats/{chatId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Messages inside private group chat rooms."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/Story" },
+      "description": "Public or owner-private stories created by verified members."
+    },
+    "/highlights/{highlightId}": {
+      "schema": { "$ref": "#/entities/StoryHighlight" },
+      "description": "Profile story highlights curated by members."
     }
   }
 }

@@ -69,4 +69,47 @@ export interface ChatMessage {
   createdAt: Timestamp | null;
 }
 
+export type StoryTheme = 'indigo' | 'sunset' | 'midnight' | 'emerald' | 'rose';
+
+export type StoryVisibility = 'public' | 'friends' | 'close_friends' | 'private';
+
+export interface StoryItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorUsername: string;
+  authorPhotoURL: string;
+  text: string;
+  theme: StoryTheme;
+  imageURL: string;
+  audioURL?: string;
+  audioTitle?: string;
+  visibility: StoryVisibility;
+  allowedViewerIds?: string[];
+  createdAt: Timestamp | null;
+}
+
+export interface StoryHighlight {
+  id: string;
+  authorId: string;
+  title: string;
+  coverTheme: StoryTheme;
+  coverImageURL: string;
+  coverText: string;
+  storyIds: string[];
+  visibility: 'public';
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface StoryDraft {
+  id: string;
+  text: string;
+  theme: StoryTheme;
+  imageURL: string;
+  audioURL?: string;
+  audioTitle?: string;
+  savedAt: number;
+}
+
 export type AppView = 'feed' | 'members' | 'activity' | 'profile';
