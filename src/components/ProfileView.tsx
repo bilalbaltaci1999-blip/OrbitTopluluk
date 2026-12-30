@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  AlertCircle,
   Bookmark,
   Calendar,
   Check,
@@ -7,6 +8,7 @@ import {
   Copy,
   Heart,
   Layers,
+  Loader2,
   Lock,
   LogOut,
   Menu,
@@ -14,12 +16,11 @@ import {
   Plus,
   QrCode,
   Repeat2,
+  Share2,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   X,
-  Loader2,
-  LayoutGrid,
-  AlertCircle,
 } from 'lucide-react';
 import type {
   FollowRelation,
@@ -50,9 +51,9 @@ import { EditProfileView } from './EditProfileView';
 import { PostCard } from './PostCard';
 import { StoryComposerModal } from './StoryComposerModal';
 import { StoryViewerModal } from './StoryViewerModal';
-import profileBannerImg from '../assets/images/profile_banner_minimal_1798661966515.jpg';
 
 type ProfileTab = 'posts' | 'private' | 'stories' | 'saved' | 'likes';
+type PostSort = 'newest' | 'oldest' | 'likes';
 
 interface ProfileViewProps {
   profile: PublicProfile;
@@ -100,8 +101,9 @@ export function ProfileView({
   onPostsCountDelta,
   onSignOut,
 }: ProfileViewProps) {
-  const [bannerFailed, setBannerFailed] = useState(false);
   const [activeTab, setActiveTab] = useState<ProfileTab>('posts');
+  const [postSort, setPostSort] = useState<PostSort>('newest');
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
 
   // Edit profile view state
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -110,6 +112,7 @@ export function ProfileView({
   const [menuOpen, setMenuOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [copiedHandle, setCopiedHandle] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
   const [profileNote, setProfileNote] = useState(() => loadProfileNote(profile.uid));
   const [noteDraft, setNoteDraft] = useState('');
@@ -139,6 +142,12 @@ export function ProfileView({
     setProfileNote(loadProfileNote(profile.uid));
     setDrafts(loadStoryDrafts(profile.uid));
   }, [profile.uid]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2200);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
   useEffect(() => {
     let active = true;
@@ -193,6 +202,17 @@ export function ProfileView({
     () => posts.filter((p) => likedIds.has(p.id)),
     [posts, likedIds],
   );
+  const sortedPosts = useMemo(() => {
+    const copy = [...posts];
+    if (postSort === 'oldest') {
+      copy.sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0));
+    } else if (postSort === 'likes') {
+      copy.sort((a, b) => b.likesCount - a.likesCount);
+    } else {
+      copy.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+    }
+    return copy;
+  }, [posts, postSort]);
 
   const openEditProfile = () => {
     setMenuOpen(false);
@@ -285,6 +305,19 @@ export function ProfileView({
     }
   };
 
+  const handleShareProfile = async () => {
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://orbitsohbet.app';
+    try {
+      await navigator.clipboard.writeText(`${origin}/@${profile.username}`);
+      setToast('Profil bağlantısı kopyalandı.');
+    } catch {
+      setToast('Bağlantı kopyalanamadı.');
+    }
+  };
+
   const joinedLabel = profile.createdAt?.toDate
     ? profile.createdAt.toDate().toLocaleDateString('tr-TR', {
         month: 'long',
@@ -294,8 +327,8 @@ export function ProfileView({
 
   const latestDraft = drafts[0] ?? null;
 
-  const tabs: Array<{ id: ProfileTab; label: string; icon: typeof LayoutGrid }> = [
-    { id: 'posts', label: 'Gönderiler', icon: LayoutGrid },
+  const tabs: Array<{ id: ProfileTab; label: string; icon: typeof SlidersHorizontal }> = [
+    { id: 'posts', label: 'Gönderiler', icon: SlidersHorizontal },
     { id: 'private', label: 'Özel', icon: Lock },
     { id: 'stories', label: 'Hikâyeler', icon: Repeat2 },
     { id: 'saved', label: 'Öne Çıkanlar', icon: Bookmark },
@@ -303,277 +336,210 @@ export function ProfileView({
   ];
 
   return (
-    <div className="bg-white border border-[#E6E6EE] rounded-2xl overflow-hidden min-h-[calc(100vh-140px)] flex flex-col">
-      {/* Top Cover Banner with Smooth Fade into White (matching IMG_2937) */}
-      <div className="relative">
-        <div className="relative h-40 sm:h-48 w-full overflow-hidden bg-[#241957]">
-          {!bannerFailed ? (
-            <img
-              src={profileBannerImg}
-              alt="Profil kapak görseli"
-              referrerPolicy="no-referrer"
-              onError={() => setBannerFailed(true)}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full bg-gradient-to-br from-[#1B1345] via-[#34237A] to-[#4A3898]" />
-          )}
-          {/* Soft fade into white behind identity header */}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-white/25 to-white" />
+    <div className="bg-white min-h-[calc(100vh-88px)] flex flex-col">
+      {toast && (
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-[#12101A] text-white text-xs font-semibold shadow-lg">
+          {toast}
+        </div>
+      )}
+      {/* Minimal White Top Action Bar */}
+      <header className="h-14 px-3 sm:px-5 flex items-center justify-between shrink-0 bg-white">
+        <button
+          type="button"
+          onClick={() => setConnectionsTab('suggested')}
+          aria-label="Kişi ekle ve önerilen üyeler"
+          title="Kişi keşfet"
+          className="relative w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+        >
+          <UserPlus className="w-[22px] h-[22px]" strokeWidth={1.9} />
+        </button>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setQrOpen(true)}
+            aria-label="Profil QR kodu"
+            title="Profil QR kodu"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+          >
+            <QrCode className="w-[21px] h-[21px]" strokeWidth={1.9} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleShareProfile()}
+            aria-label="Profili paylaş"
+            title="Profil bağlantısını kopyala"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+          >
+            <Share2 className="w-[21px] h-[21px]" strokeWidth={1.9} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Menü"
+            title="Menü"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+          >
+            <Menu className="w-[22px] h-[22px]" strokeWidth={2} />
+          </button>
+        </div>
+      </header>
+
+      {/* Centered Identity Stack */}
+      <div className="px-4 pt-1 pb-5 flex flex-col items-center text-center">
+        {/* Thought-Bubble Note */}
+        <button
+          type="button"
+          onClick={() => {
+            setNoteDraft(profileNote);
+            setNoteOpen(true);
+          }}
+          className="relative mb-[-8px] z-20 max-w-[160px] px-3.5 py-1.5 rounded-2xl bg-white shadow-[0_2px_12px_rgba(18,16,26,0.10)] border border-[#F2F2F6] text-[12px] font-medium text-[#6B6880] leading-tight truncate cursor-pointer hover:bg-[#FAFAFC] transition-colors"
+          title="Durum notunu düzenle"
+        >
+          {profileNote || 'Not ekle...'}
+          <span
+            aria-hidden="true"
+            className="w-2.5 h-2.5 rounded-full bg-white shadow-xs absolute -bottom-1 left-1/2 -translate-x-1/2"
+          />
+        </button>
+
+        {/* Centered Avatar + Story Ring + Cyan '+' */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() =>
+              myStories.length > 0
+                ? openStoriesViewer(myStories)
+                : setStoryComposerOpen(true)
+            }
+            aria-label={myStories.length > 0 ? 'Hikâyeni görüntüle' : 'Hikâyeye ekle'}
+            title={myStories.length > 0 ? 'Hikâyeni görüntüle' : 'Hikâye ekle'}
+            className="block rounded-full cursor-pointer group"
+          >
+            <div
+              className={`p-[3px] rounded-full transition-transform group-hover:scale-[1.02] ${
+                myStories.length > 0
+                  ? 'bg-gradient-to-tr from-[#FE2C55] via-[#E1306C] to-[#25F4EE]'
+                  : 'bg-[#F0F0F5]'
+              }`}
+            >
+              <div className="p-[2px] bg-white rounded-full">
+                <Avatar
+                  name={profile.displayName}
+                  src={profile.photoURL}
+                  size="xl"
+                />
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStoryComposerOpen(true)}
+            aria-label="Hikâyeye ekle"
+            title="Hikâyeye ekle"
+            className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full bg-[#22C1F1] hover:bg-[#14AEDC] text-white ring-[3px] ring-white flex items-center justify-center cursor-pointer transition-colors shadow-xs"
+          >
+            <Plus className="w-4 h-4" strokeWidth={3} />
+          </button>
         </div>
 
-        {/* Floating Top Action Buttons over Banner */}
-        <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
+        {/* Display Name + Dropdown + Edit Pencil Pill */}
+        <div className="mt-3 flex items-center justify-center gap-2 max-w-full">
+          <button
+            type="button"
+            onClick={openEditProfile}
+            className="inline-flex items-center gap-0.5 max-w-[260px] cursor-pointer group"
+          >
+            <h1 className="font-display text-[20px] sm:text-[22px] font-bold text-[#12101A] tracking-tight truncate leading-tight">
+              {profile.displayName}
+            </h1>
+            <ChevronDown
+              className="w-4 h-4 text-[#12101A] shrink-0 mt-0.5 group-hover:translate-y-0.5 transition-transform"
+              strokeWidth={2.2}
+            />
+          </button>
+
           <button
             type="button"
             onClick={openEditProfile}
             aria-label="Profili düzenle"
             title="Profili düzenle"
-            className="w-9 h-9 rounded-full bg-black/55 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
+            className="h-7 px-3 rounded-full bg-[#F1F1F4] hover:bg-[#E7E7EE] text-[#12101A] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
-            <Pencil className="w-[17px] h-[17px]" strokeWidth={2} />
+            <Pencil className="w-3.5 h-3.5" strokeWidth={2} />
           </button>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setConnectionsTab('suggested')}
-              aria-label="Kişi ekle ve önerilen üyeler"
-              title="Kişi keşfet"
-              className="relative w-9 h-9 rounded-full bg-black/55 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
-            >
-              <UserPlus className="w-[17px] h-[17px]" strokeWidth={2} />
-              {members.length > 0 && (
-                <span className="absolute -bottom-1 -left-1 min-w-[18px] h-[16px] px-1 rounded-full bg-white text-[#1E1B2E] text-[10px] font-bold flex items-center justify-center shadow-xs tabular-nums">
-                  {members.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="Menü"
-              title="Menü"
-              className="w-9 h-9 rounded-full bg-black/55 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
-            >
-              <Menu className="w-[18px] h-[18px]" strokeWidth={2} />
-            </button>
-          </div>
         </div>
 
-        {/* Identity Row overlapping bottom of banner (matching IMG_2937) */}
-        <div className="relative z-10 px-4 -mt-14 sm:-mt-16 flex items-end justify-between gap-3">
-          {/* Left: Name, @handle + QR, Stats Row */}
-          <div className="min-w-0 flex-1 pb-1">
+        {/* @username */}
+        <p className="mt-0.5 text-[13.5px] font-normal text-[#7B7891]">
+          @{profile.username}
+        </p>
+
+        {/* Centered 3-Column Stats Row */}
+        <div className="mt-4 flex items-center justify-center gap-8 sm:gap-11">
+          <button
+            type="button"
+            onClick={() => setConnectionsTab('following')}
+            className="text-center cursor-pointer group"
+          >
+            <p className="text-[18px] font-bold text-[#12101A] leading-none tabular-nums group-hover:opacity-75">
+              {followingRelations.length}
+            </p>
+            <p className="text-[12px] text-[#7B7891] mt-1.5">Takipte</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setConnectionsTab('followers')}
+            className="text-center cursor-pointer group"
+          >
+            <p className="text-[18px] font-bold text-[#12101A] leading-none tabular-nums group-hover:opacity-75">
+              {followerRelations.length}
+            </p>
+            <p className="text-[12px] text-[#7B7891] mt-1.5">Takipçi</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('likes')}
+            className="text-center cursor-pointer group"
+          >
+            <p className="text-[18px] font-bold text-[#12101A] leading-none tabular-nums group-hover:opacity-75">
+              {totalLikes}
+            </p>
+            <p className="text-[12px] text-[#7B7891] mt-1.5">Beğeniler</p>
+          </button>
+        </div>
+
+        {/* Bio / + Biyografi ekle Pill */}
+        <div className="mt-3.5 max-w-[46ch]">
+          {profile.bio ? (
             <button
               type="button"
               onClick={openEditProfile}
-              className="inline-flex items-center gap-1 max-w-full text-left cursor-pointer group"
+              className="text-[13.5px] text-[#1E1B2E] leading-relaxed hover:opacity-75 cursor-pointer"
             >
-              <h1 className="font-display text-[23px] sm:text-[26px] font-extrabold text-[#12101A] tracking-tight truncate leading-tight">
-                {profile.displayName}
-              </h1>
-              <ChevronDown className="w-4 h-4 text-[#12101A] shrink-0 mt-0.5 group-hover:translate-y-0.5 transition-transform" />
+              {profile.bio}
             </button>
-
-            <div className="mt-0.5 flex items-center gap-1.5">
-              <span className="text-[13px] font-medium text-[#5A576C] truncate">
-                @{profile.username}
-              </span>
-              <button
-                type="button"
-                onClick={() => setQrOpen(true)}
-                aria-label="Profil QR kodu"
-                title="Profil kodunu göster"
-                className="text-[#5A576C] hover:text-[#12101A] cursor-pointer shrink-0"
-              >
-                <QrCode className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Real Stats Row */}
-            <div className="mt-3.5 flex items-center gap-5 sm:gap-7">
-              <button
-                type="button"
-                onClick={() => setConnectionsTab('following')}
-                className="text-left cursor-pointer"
-              >
-                <p className="text-[17px] font-bold text-[#12101A] leading-none tabular-nums">
-                  {followingRelations.length}
-                </p>
-                <p className="text-[12px] text-[#7B7891] mt-1">Takipte</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setConnectionsTab('followers')}
-                className="text-left cursor-pointer"
-              >
-                <p className="text-[17px] font-bold text-[#12101A] leading-none tabular-nums">
-                  {followerRelations.length}
-                </p>
-                <p className="text-[12px] text-[#7B7891] mt-1">Takipçiler</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('likes')}
-                className="text-left cursor-pointer"
-              >
-                <p className="text-[17px] font-bold text-[#12101A] leading-none tabular-nums">
-                  {totalLikes}
-                </p>
-                <p className="text-[12px] text-[#7B7891] mt-1">Beğeniler</p>
-              </button>
-            </div>
-          </div>
-
-          {/* Right: Thought-Bubble Note + Avatar with Story Ring & Cyan '+' Badge */}
-          <div className="relative flex flex-col items-center shrink-0 pt-6">
+          ) : (
             <button
               type="button"
-              onClick={() => {
-                setNoteDraft(profileNote);
-                setNoteOpen(true);
-              }}
-              className="relative mb-[-6px] z-20 max-w-[126px] px-3 py-1.5 rounded-2xl bg-white shadow-md border border-[#F0F0F5] text-[12px] font-medium text-[#1E1B2E] leading-tight truncate cursor-pointer hover:bg-[#FAFAFC] transition-colors"
-              title="Durum notunu düzenle"
+              onClick={openEditProfile}
+              className="h-8 px-3.5 rounded-lg bg-[#F4F4F6] hover:bg-[#EAEAEF] text-[13px] font-semibold text-[#12101A] inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
-              {profileNote || 'Not ekle...'}
-              <span
-                aria-hidden="true"
-                className="w-2.5 h-2.5 rounded-full bg-white shadow-xs absolute -bottom-1 left-5"
-              />
+              <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
+              <span>Biyografi ekle</span>
             </button>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() =>
-                  myStories.length > 0
-                    ? openStoriesViewer(myStories)
-                    : setStoryComposerOpen(true)
-                }
-                aria-label={myStories.length > 0 ? 'Hikâyeni görüntüle' : 'Hikâyeye ekle'}
-                title={myStories.length > 0 ? 'Hikâyeni görüntüle' : 'Hikâye ekle'}
-                className="block rounded-full cursor-pointer group"
-              >
-                <div
-                  className={`p-[3px] rounded-full transition-transform group-hover:scale-[1.02] ${
-                    myStories.length > 0
-                      ? 'bg-gradient-to-tr from-[#34237A] via-[#E56B2E] to-[#F59E0B]'
-                      : 'bg-white shadow-sm ring-1 ring-[#ECECF2]'
-                  }`}
-                >
-                  <div className="p-[2px] bg-white rounded-full">
-                    <Avatar
-                      name={profile.displayName}
-                      src={profile.photoURL}
-                      size="xl"
-                    />
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setStoryComposerOpen(true)}
-                aria-label="Hikâyeye ekle"
-                title="Hikâyeye ekle"
-                className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full bg-[#22C1F1] hover:bg-[#14AEDC] text-white ring-[3px] ring-white flex items-center justify-center cursor-pointer transition-colors shadow-xs"
-              >
-                <Plus className="w-4 h-4" strokeWidth={3} />
-              </button>
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Bio */}
-      <div className="px-4 pt-3.5 pb-2">
-        {profile.bio ? (
-          <p className="text-[14px] text-[#1E1B2E] leading-relaxed max-w-[60ch]">
-            {profile.bio}
-          </p>
-        ) : (
-          <button
-            type="button"
-            onClick={openEditProfile}
-            className="text-[13px] text-[#8A889E] hover:text-[#34237A] cursor-pointer"
-          >
-            Biyografi ekle...
-          </button>
-        )}
-      </div>
-
-      {/* Squircle Highlights Row: + Yeni + Saved Highlights (matching IMG_2937) */}
-      <div className="px-4 pt-3 pb-4 flex items-start gap-3.5 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() =>
-            myStories.length > 0
-              ? openStoriesViewer(myStories)
-              : setStoryComposerOpen(true)
-          }
-          className="flex flex-col items-center gap-1.5 shrink-0 w-[70px] cursor-pointer group"
-        >
-          <span className="w-[68px] h-[68px] rounded-[22px] border border-[#E6E6EE] bg-white group-hover:bg-[#FAFAFC] flex items-center justify-center transition-colors">
-            <Plus className="w-6 h-6 text-[#1E1B2E]" strokeWidth={1.8} />
-          </span>
-          <span className="text-[12px] font-medium text-[#1E1B2E]">Yeni</span>
-        </button>
-
-        {highlights.map((item) => (
-          <div
-            key={item.id}
-            className="group relative flex flex-col items-center gap-1.5 shrink-0 w-[70px]"
-          >
-            <div className="relative p-[2px] rounded-[22px] border border-[#E2E2EC] bg-white">
-              <div
-                className={`relative w-[64px] h-[64px] rounded-[19px] overflow-hidden flex items-center justify-center p-1.5 ${getStoryThemeClass(
-                  item.coverTheme,
-                )}`}
-              >
-                {item.coverImageURL && (
-                  <img
-                    src={item.coverImageURL}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 w-full h-full object-cover"
-                  />
-                )}
-                {item.coverText && (
-                  <span className="relative z-10 text-[9px] font-semibold text-white text-center line-clamp-3 leading-tight drop-shadow">
-                    {item.coverText}
-                  </span>
-                )}
-              </div>
-
-              <button
-                type="button"
-                disabled={deletingHighlightId === item.id}
-                onClick={() => void handleDeleteHighlight(item.id)}
-                aria-label={`${item.title} öne çıkanını sil`}
-                title="Öne çıkanı sil"
-                className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-[#E0E0EA] text-[#6B6880] hover:text-red-600 flex items-center justify-center shadow-xs cursor-pointer disabled:opacity-50"
-              >
-                {deletingHighlightId === item.id ? (
-                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                ) : (
-                  <Trash2 className="w-2.5 h-2.5" />
-                )}
-              </button>
-            </div>
-            <span className="text-[12px] font-medium text-[#1E1B2E] truncate w-full text-center">
-              {item.title}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      {/* 5-Icon Content Tab Bar (matching IMG_2937) */}
-      <div className="grid grid-cols-5 border-b border-[#EFEFF5] shrink-0">
+      {/* 5-Icon Content Tab Bar */}
+      <div className="relative grid grid-cols-5 border-b border-[#EFEFF5] shrink-0">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -581,23 +547,71 @@ export function ProfileView({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                if (tab.id === 'posts' && activeTab === 'posts') {
+                  setSortMenuOpen((prev) => !prev);
+                } else {
+                  setSortMenuOpen(false);
+                  setActiveTab(tab.id);
+                }
+              }}
               aria-label={tab.label}
               title={tab.label}
-              className={`relative h-11 flex items-center justify-center transition-colors cursor-pointer ${
+              className={`relative h-11 flex items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                 isActive ? 'text-[#12101A]' : 'text-[#8A889E] hover:text-[#1E1B2E]'
               }`}
             >
-              <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.2 : 1.7} />
+              <Icon
+                className={`w-[20px] h-[20px] ${tab.id === 'posts' ? 'rotate-90' : ''}`}
+                strokeWidth={isActive ? 2.2 : 1.7}
+              />
+              {tab.id === 'posts' && (
+                <ChevronDown className="w-3 h-3 mt-0.5" strokeWidth={2.4} />
+              )}
               {isActive && (
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-10 h-[2px] bg-[#12101A] rounded-full" />
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-12 h-[2px] bg-[#12101A] rounded-full" />
               )}
             </button>
           );
         })}
+
+        {sortMenuOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-10"
+              onClick={() => setSortMenuOpen(false)}
+            />
+            <div className="absolute left-3 top-full mt-1 z-20 min-w-[170px] bg-white border border-[#E6E6EE] rounded-xl shadow-lg py-1 overflow-hidden">
+              {(
+                [
+                  ['newest', 'En yeni'],
+                  ['oldest', 'En eski'],
+                  ['likes', 'En çok beğenilen'],
+                ] as Array<[PostSort, string]>
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => {
+                    setPostSort(value);
+                    setSortMenuOpen(false);
+                  }}
+                  className={`w-full px-3.5 py-2.5 text-left text-[13px] flex items-center justify-between hover:bg-[#F5F5F9] cursor-pointer ${
+                    postSort === value
+                      ? 'font-semibold text-[#12101A]'
+                      : 'text-[#5A576C]'
+                  }`}
+                >
+                  <span>{label}</span>
+                  {postSort === value && <Check className="w-3.5 h-3.5 text-[#FE2C55]" />}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
-      {/* 3-Column Tab Content Grid */}
+      {/* Responsive Tab Content Grid */}
       <div className="flex-1 bg-white">
         {profileError && (
           <div className="mx-4 mt-3 flex items-center justify-between gap-2 p-3 rounded-xl bg-red-50 border border-red-200/80 text-red-800 text-xs">
@@ -621,9 +635,13 @@ export function ProfileView({
           </div>
         ) : activeTab === 'posts' ? (
           <div>
-            {(latestDraft || posts.length > 0) && (
-              <div className="grid grid-cols-3 gap-[2px] bg-white pt-[2px]">
-                {/* Taslaklar Tile (matching IMG_2937) */}
+            {!latestDraft && sortedPosts.length === 0 ? (
+              <p className="py-14 text-center text-[13px] text-[#8A889E]">
+                Henüz paylaşım yok
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-[2px] bg-white pt-[2px]">
+                {/* Taslaklar Tile */}
                 {latestDraft && (
                   <button
                     type="button"
@@ -640,18 +658,18 @@ export function ProfileView({
                         className="absolute inset-0 w-full h-full object-cover"
                       />
                     )}
-                    <div className="absolute inset-0 bg-black/35" />
-                    <span className="relative z-10 text-[12px] font-semibold text-white">
+                    <div className="absolute inset-0 bg-black/25" />
+                    <span className="relative z-10 text-[12px] font-semibold text-white drop-shadow">
                       Taslaklar: {drafts.length}
                     </span>
-                    <span className="relative z-10 text-[10px] font-medium text-white/90 inline-flex items-center gap-1">
+                    <span className="relative z-10 text-[10px] font-medium text-white/95 inline-flex items-center gap-1 drop-shadow">
                       <Layers className="w-3 h-3" />
                       Devam et
                     </span>
                   </button>
                 )}
 
-                {posts.map((post) => (
+                {sortedPosts.map((post) => (
                   <button
                     key={post.id}
                     type="button"
@@ -672,10 +690,6 @@ export function ProfileView({
                 ))}
               </div>
             )}
-
-            <p className="py-10 text-center text-[13px] text-[#8A889E]">
-              Başka sonuç yok
-            </p>
           </div>
         ) : activeTab === 'private' ? (
           privateStories.length === 0 ? (
@@ -683,7 +697,7 @@ export function ProfileView({
               Başka sonuç yok
             </p>
           ) : (
-            <div className="grid grid-cols-3 gap-[2px] pt-[2px]">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-[2px] pt-[2px]">
               {privateStories.map((story) => (
                 <button
                   key={story.id}
@@ -716,7 +730,7 @@ export function ProfileView({
               Başka sonuç yok
             </p>
           ) : (
-            <div className="grid grid-cols-3 gap-[2px] pt-[2px]">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-[2px] pt-[2px]">
               {myStories.map((story) => (
                 <button
                   key={story.id}
@@ -748,7 +762,7 @@ export function ProfileView({
               Başka sonuç yok
             </p>
           ) : (
-            <div className="grid grid-cols-3 gap-[2px] pt-[2px]">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-[2px] pt-[2px]">
               {highlights.map((item) => (
                 <div
                   key={item.id}
@@ -786,7 +800,7 @@ export function ProfileView({
             Başka sonuç yok
           </p>
         ) : (
-          <div className="grid grid-cols-3 gap-[2px] pt-[2px]">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-[2px] pt-[2px]">
             {likedPosts.map((post) => (
               <button
                 key={post.id}

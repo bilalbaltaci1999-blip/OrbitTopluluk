@@ -231,11 +231,21 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F5F9] flex flex-col pb-24">
+    <div
+      className={`min-h-screen flex flex-col pb-24 ${
+        activeView === 'profile' ? 'bg-white' : 'bg-[#F5F5F9]'
+      }`}
+    >
       {/* Main Content */}
-      <main className="w-full max-w-[720px] mx-auto px-4 sm:px-6 pt-6 flex-1">
+      <main
+        className={
+          activeView === 'profile'
+            ? 'w-full flex-1'
+            : 'w-full max-w-[720px] mx-auto px-4 sm:px-6 pt-6 flex-1'
+        }
+      >
         {/* Center workspace column */}
-        <div className="w-full space-y-5">
+        <div className={activeView === 'profile' ? 'w-full' : 'w-full space-y-5'}>
             {activeView === 'feed' && (
               <>
                 <PostComposer
