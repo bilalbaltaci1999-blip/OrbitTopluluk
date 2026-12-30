@@ -46,6 +46,7 @@ export default function App() {
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [feedLoading, setFeedLoading] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
@@ -376,6 +377,7 @@ export default function App() {
                 onGoToFeed={() => setActiveView('feed')}
                 onGoToMembers={() => setActiveView('members')}
                 onGoToProfile={() => setActiveView('profile')}
+                onChatOpenChange={setChatOpen}
               />
             )}
 
@@ -396,21 +398,23 @@ export default function App() {
         </div>
       </main>
 
-      <MobileBottomNav
-        activeView={activeView}
-        profile={profile}
-        onSelectView={setActiveView}
-        onPostCreated={(newPost) => {
-          if (activeCategory === 'Tümü' || activeCategory === newPost.category) {
-            setPosts((prev) => [newPost, ...prev]);
-          } else {
-            setActiveCategory('Tümü');
-          }
-          setProfile((prev) =>
-            prev ? { ...prev, postsCount: prev.postsCount + 1 } : prev,
-          );
-        }}
-      />
+      {!chatOpen && (
+        <MobileBottomNav
+          activeView={activeView}
+          profile={profile}
+          onSelectView={setActiveView}
+          onPostCreated={(newPost) => {
+            if (activeCategory === 'Tümü' || activeCategory === newPost.category) {
+              setPosts((prev) => [newPost, ...prev]);
+            } else {
+              setActiveCategory('Tümü');
+            }
+            setProfile((prev) =>
+              prev ? { ...prev, postsCount: prev.postsCount + 1 } : prev,
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

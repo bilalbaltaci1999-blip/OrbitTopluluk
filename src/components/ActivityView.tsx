@@ -43,6 +43,7 @@ interface ActivityViewProps {
   onGoToFeed: () => void;
   onGoToMembers: () => void;
   onGoToProfile: () => void;
+  onChatOpenChange?: (isOpen: boolean) => void;
 }
 
 function formatRelativeTime(ms?: number): string {
@@ -106,6 +107,7 @@ export function ActivityView({
   onGoToFeed,
   onGoToMembers,
   onGoToProfile,
+  onChatOpenChange,
 }: ActivityViewProps) {
   const [myPosts, setMyPosts] = useState<PostItem[]>([]);
   const [publicPosts, setPublicPosts] = useState<PostItem[]>([]);
@@ -179,6 +181,13 @@ export function ActivityView({
   useEffect(() => {
     void loadAll(false);
   }, [loadAll]);
+
+  useEffect(() => {
+    onChatOpenChange?.(Boolean(selectedChat));
+    return () => {
+      onChatOpenChange?.(false);
+    };
+  }, [selectedChat, onChatOpenChange]);
 
   const likedPosts = useMemo(
     () => myPosts.filter((p) => p.likesCount > 0),

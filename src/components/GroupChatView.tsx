@@ -598,7 +598,8 @@ export function GroupChatView({
       ALERT_SOUND_OPTIONS.find((s) => s.id === prefs.alertSound)?.label ?? 'Varsayılan';
 
     return (
-      <div className="relative bg-white border border-[#E6E6EE] rounded-2xl overflow-hidden flex flex-col min-h-[540px]">
+      <div className="fixed inset-0 z-40 h-[100dvh] bg-white lg:bg-[#F5F5F9] lg:p-4 flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]">
+        <div className="flex-1 min-h-0 flex flex-col bg-white lg:max-w-[780px] lg:w-full lg:mx-auto lg:rounded-2xl lg:border lg:border-[#E6E6EE] overflow-hidden">
         {toast && (
           <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-[#1E1B2E] text-white text-xs font-semibold shadow-lg">
             {toast}
@@ -628,7 +629,7 @@ export function GroupChatView({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 pb-6">
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 pb-6">
           {/* Avatar + Editable Chat Name */}
           <div className="flex flex-col items-center text-center pt-1 pb-5">
             {directPartner ? (
@@ -1144,13 +1145,15 @@ export function GroupChatView({
             )}
           </div>
         )}
+        </div>
       </div>
     );
   }
 
   // --- MAIN CHAT VIEW (matching Screenshots 1 & 2) ---
   return (
-    <div className="relative bg-white border border-[#E6E6EE] rounded-2xl overflow-hidden flex flex-col h-[calc(100vh-128px)] min-h-[500px] max-h-[760px]">
+    <div className="fixed inset-0 z-40 h-[100dvh] bg-white lg:bg-[#F5F5F9] lg:p-4 flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]">
+      <div className="flex-1 min-h-0 flex flex-col bg-white lg:max-w-[780px] lg:w-full lg:mx-auto lg:rounded-2xl lg:border lg:border-[#E6E6EE] overflow-hidden">
       <input
         ref={albumInputRef}
         type="file"
@@ -1285,7 +1288,7 @@ export function GroupChatView({
       )}
 
       {/* Messages List */}
-      <div className={`flex-1 overflow-y-auto px-3.5 py-4 space-y-2.5 ${wallpaper.bgClass}`}>
+      <div className={`flex-1 min-h-0 overflow-y-auto px-3.5 py-4 space-y-2.5 ${wallpaper.bgClass}`}>
         {loading ? (
           <div className="h-full flex items-center justify-center text-[#6B6880] gap-2 text-sm">
             <Loader2 className="w-4 h-4 animate-spin text-[#34237A]" />
@@ -2013,6 +2016,7 @@ export function GroupChatView({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
