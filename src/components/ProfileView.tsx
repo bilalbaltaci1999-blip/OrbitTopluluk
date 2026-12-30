@@ -1,0 +1,359 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Calendar, MapPin, Pencil, Check, X, Loader2, AlertCircle, LogOut } from 'lucide-react';
+import type { PostCategory, PostItem, PublicProfile } from '../types';
+import { LIMITS, validateDisplayName, validatePhotoUrl } from '../lib/validation';
+import {
+  deletePost,
+  fetchUserLikedPostIds,
+  fetchUserPosts,
+  togglePostLike,
+  updatePost,
+  updateUserProfile,
+} from '../services/socialService';
+import { Avatar } from './Avatar';
+import { PostCard } from './PostCard';
+
+interface ProfileViewProps {
+  profile: PublicProfile;
+  userEmail: string | null;
+  onProfileUpdated: (next: PublicProfile) => void;
+  onPostsCountDelta: (delta: number) => void;
+  onSignOut: () => void;
+}
+
+export function ProfileView({
+  profile,
+  userEmail,
+  onProfileUpdated,
+  onPostsCountDelta,
+  onSignOut,
+}: ProfileViewProps) {
+  const [bannerFailed, setBannerFailed] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [displayName, setDisplayName] = useState(profile.displayName);
+  const [bio, setBio] = useState(profile.bio);
+  const [location, setLocation] = useState(profile.location);
+  const [photoURL, setPhotoURL] = useState(profile.photoURL);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [posts, setPosts] = useState<PostItem[]>([]);
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  const [loadingPosts, setLoadingPosts] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setLoadingPosts(true);
+      try {
+        const list = await fetchUserPosts(profile.uid);
+        if (!active) return;
+        setPosts(list);
+        const liked = await fetchUserLikedPostIds(
+          list.map((p) => p.id),
+          profile.uid,
+        );
+        if (active) setLikedIds(liked);
+      } finally {
+        if (active) setLoadingPosts(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [profile.uid]);
+
+  const handleSave = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setError(null);
+    const nameErr = validateDisplayName(displayName);
+    if (nameErr) {
+      setError(nameErr);
+      return;
+    }
+    const urlErr = validatePhotoUrl(photoURL);
+    if (urlErr) {
+      setError(urlErr);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await updateUserProfile({
+        uid: profile.uid,
+        displayName,
+        bio,
+        location,
+        photoURL,
+      });
+      onProfileUpdated({
+        ...profile,
+        displayName: displayName.trim(),
+        bio: bio.trim(),
+        location: location.trim(),
+        photoURL: photoURL.trim(),
+      });
+      setEditing(false);
+    } catch {
+      setError('Profil güncellenemedi. Lütfen tekrar deneyin.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleLike = async (post: PostItem) => {
+    const currentlyLiked = likedIds.has(post.id);
+    const nextLiked = await togglePostLike({ postId: post.id, uid: profile.uid, currentlyLiked });
+    setLikedIds((prev) => {
+      const copy = new Set(prev);
+      if (nextLiked) copy.add(post.id);
+      else copy.delete(post.id);
+      return copy;
+    });
+    setPosts((prev) =>
+      prev.map((item) =>
+        item.id === post.id
+          ? { ...item, likesCount: Math.max(0, item.likesCount + (nextLiked ? 1 : -1)) }
+          : item,
+      ),
+    );
+  };
+
+  const handleEdit = async (post: PostItem, content: string, category: PostCategory) => {
+    await updatePost({ postId: post.id, content, category });
+    setPosts((prev) =>
+      prev.map((item) => (item.id === post.id ? { ...item, content, category } : item)),
+    );
+  };
+
+  const handleDelete = async (post: PostItem) => {
+    await deletePost(post.id, profile.uid);
+    setPosts((prev) => prev.filter((item) => item.id !== post.id));
+    onPostsCountDelta(-1);
+  };
+
+  const joinedLabel = profile.createdAt?.toDate
+    ? profile.createdAt.toDate().toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' })
+    : 'Yeni üye';
+
+  return (
+    <div className="space-y-6">
+      <section className="bg-white border border-[#E6E6EE] rounded-2xl overflow-hidden">
+        <div className="relative h-44 sm:h-48 bg-[#241957] overflow-hidden">
+          {!bannerFailed ? (
+            <img
+              src="/src/assets/images/profile_banner_minimal_1798661966515.jpg"
+              alt="Profil kapak görseli"
+              referrerPolicy="no-referrer"
+              onError={() => setBannerFailed(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-r from-[#1B1345] via-[#2A1D66] to-[#34237A]" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#1B1345]/45 via-[#34237A]/15 to-transparent" />
+        </div>
+
+        <div className="px-6 pb-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 mb-5 relative z-10">
+            <Avatar
+              name={profile.displayName}
+              src={profile.photoURL}
+              size="xl"
+              className="ring-4 ring-white"
+            />
+            {!editing && (
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDisplayName(profile.displayName);
+                    setBio(profile.bio);
+                    setLocation(profile.location);
+                    setPhotoURL(profile.photoURL);
+                    setError(null);
+                    setEditing(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 h-9 px-4 text-xs font-medium text-[#1E1B2E] bg-white border border-[#E0E0EA] hover:border-[#C5C3D6] hover:bg-[#FAFAFC] rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Profili Düzenle
+                </button>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  aria-label="Çıkış yap"
+                  title="Çıkış yap"
+                  className="inline-flex items-center justify-center w-9 h-9 text-[#6B6880] hover:text-red-600 bg-white border border-[#E0E0EA] hover:border-red-200 hover:bg-red-50 rounded-xl transition-colors cursor-pointer shrink-0"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {!editing ? (
+            <div>
+              <h1 className="font-display text-2xl font-semibold text-[#1E1B2E]">
+                {profile.displayName}
+              </h1>
+              <p className="text-sm font-mono text-[#7B7891] mt-0.5">@{profile.username}</p>
+
+              {profile.bio && (
+                <p className="mt-3 text-[15px] text-[#3B3750] leading-relaxed max-w-[60ch]">
+                  {profile.bio}
+                </p>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#6B6880]">
+                {profile.location && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5" />
+                    {profile.location}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5" />
+                  {joinedLabel} tarihinde katıldı
+                </span>
+                {userEmail && <span>Hesap: {userEmail}</span>}
+              </div>
+
+              <div className="mt-5 pt-4 border-t border-[#EBEBF2] flex items-center gap-6 text-sm">
+                <div>
+                  <span className="font-semibold text-[#1E1B2E] tabular-nums">
+                    {Math.max(0, profile.postsCount)}
+                  </span>{' '}
+                  <span className="text-[#6B6880]">Gönderi</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+              {error && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200/80 text-red-800 text-[13px]">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div className="grid sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label htmlFor="edit-name" className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5">
+                    Ad Soyad
+                  </label>
+                  <input
+                    id="edit-name"
+                    type="text"
+                    maxLength={LIMITS.DISPLAY_NAME_MAX}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-location" className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5">
+                    Şehir
+                  </label>
+                  <input
+                    id="edit-location"
+                    type="text"
+                    maxLength={LIMITS.LOCATION_MAX}
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="Örn. Ankara"
+                    className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="edit-photo" className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5">
+                  Profil Fotoğrafı URL <span className="font-normal text-[#8A889E]">(https:// ile başlamalı)</span>
+                </label>
+                <input
+                  id="edit-photo"
+                  type="url"
+                  maxLength={LIMITS.PHOTO_URL_MAX}
+                  value={photoURL}
+                  onChange={(e) => setPhotoURL(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="edit-bio" className="block text-[13px] font-medium text-[#1E1B2E]">
+                    Biyografi
+                  </label>
+                  <span className="text-xs text-[#8A889E] tabular-nums">
+                    {bio.length}/{LIMITS.BIO_MAX}
+                  </span>
+                </div>
+                <textarea
+                  id="edit-bio"
+                  rows={3}
+                  maxLength={LIMITS.BIO_MAX}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 resize-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 pt-1">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-2 h-10 px-5 text-sm font-medium text-white bg-[#34237A] hover:bg-[#291A63] rounded-xl cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                  Kaydet
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 h-10 px-4 text-sm font-medium text-[#6B6880] hover:text-[#1E1B2E] rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  <X className="w-4 h-4" />
+                  Vazgeç
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </section>
+
+      <div className="space-y-4">
+        <h2 className="font-display text-lg font-semibold text-[#1E1B2E] px-1">
+          Paylaşımlarım
+        </h2>
+        {loadingPosts ? (
+          <div className="bg-white border border-[#E6E6EE] rounded-2xl p-8 text-center text-[13px] text-[#6B6880]">
+            Gönderiler yükleniyor...
+          </div>
+        ) : posts.length === 0 ? (
+          <div className="bg-white border border-[#E6E6EE] rounded-2xl p-10 text-center">
+            <p className="text-[13px] text-[#6B6880]">
+              Henüz bir gönderi paylaşmadın. Akış sekmesinden ilk paylaşımını oluşturabilirsin.
+            </p>
+          </div>
+        ) : (
+          posts.map((post) => (
+            <PostCard
+              key={post.id}
+              post={post}
+              currentUserId={profile.uid}
+              isLiked={likedIds.has(post.id)}
+              onToggleLike={handleToggleLike}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

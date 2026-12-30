@@ -1,0 +1,6 @@
+{
+  "name": "Mecra — Sosyal Topluluk",
+  "description": "Güvenli kayıt, giriş, profil yönetimi ve sade gönderi akışı sunan modern Türkçe sosyal medya uygulaması.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
