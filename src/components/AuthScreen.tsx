@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -19,6 +19,7 @@ import {
 } from '../lib/validation';
 
 type AuthMode = 'login' | 'register' | 'reset';
+type IntroPhase = 'show' | 'exit' | 'done';
 
 const PENDING_PROFILE_KEY = 'mecra_pending_onboarding';
 
@@ -46,6 +47,7 @@ function GoogleMark() {
 }
 
 export function AuthScreen() {
+  const [introPhase, setIntroPhase] = useState<IntroPhase>('show');
   const [mode, setMode] = useState<AuthMode>('login');
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
@@ -58,6 +60,15 @@ export function AuthScreen() {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [heroFailed, setHeroFailed] = useState(false);
+
+  useEffect(() => {
+    const exitTimer = window.setTimeout(() => setIntroPhase('exit'), 900);
+    const doneTimer = window.setTimeout(() => setIntroPhase('done'), 1400);
+    return () => {
+      window.clearTimeout(exitTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, []);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -169,7 +180,34 @@ export function AuthScreen() {
   const isBusy = submitting || googleLoading;
 
   return (
-    <div className="min-h-screen w-full grid lg:grid-cols-2 items-stretch bg-[#F5F5F9]">
+    <div className="relative min-h-screen w-full grid lg:grid-cols-2 items-stretch bg-[#F5F5F9] overflow-hidden">
+      {/* Animated Opening Splash Curtain */}
+      {introPhase !== 'done' && (
+        <div
+          aria-hidden="true"
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-br from-[#160F3A] via-[#26195E] to-[#34237A] overflow-hidden ${
+            introPhase === 'exit' ? 'anim-intro-exit pointer-events-none' : ''
+          }`}
+        >
+          {/* Ambient radial glow accents matching logo indigo & warm orange */}
+          <div className="absolute w-[380px] h-[380px] rounded-full bg-[#E56B2E]/20 blur-[90px] -top-16 -right-16 pointer-events-none" />
+          <div className="absolute w-[420px] h-[420px] rounded-full bg-[#6E56CF]/25 blur-[100px] -bottom-24 -left-20 pointer-events-none" />
+
+          <div className="relative flex items-center justify-center">
+            <span className="absolute w-24 h-24 rounded-3xl border-2 border-[#E56B2E]/50 anim-intro-ring" />
+            <img
+              src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
+              alt=""
+              className="relative w-20 h-20 rounded-3xl object-cover shadow-[0_20px_50px_rgba(0,0,0,0.45)] ring-4 ring-white/15 anim-intro-logo"
+            />
+          </div>
+
+          <span className="mt-5 font-display text-3xl font-bold text-white anim-intro-word">
+            Orbit Sohbet
+          </span>
+        </div>
+      )}
+
       {/* Left editorial photography column harmonized with logo indigo */}
       <div className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[#1B1345]">
         {!heroFailed ? (
@@ -178,21 +216,34 @@ export function AuthScreen() {
             alt="Topluluk üyeleri bir arada sohbet ediyor"
             referrerPolicy="no-referrer"
             onError={() => setHeroFailed(true)}
-            className="absolute inset-0 w-full h-full object-cover"
+            className={`absolute inset-0 w-full h-full object-cover ${
+              introPhase !== 'show' ? 'anim-hero-zoom' : 'scale-[1.09]'
+            }`}
           />
         ) : (
           <div className="absolute inset-0 bg-gradient-to-br from-[#1B1345] via-[#2A1D66] to-[#34237A]" />
         )}
 
-        <div className="absolute inset-0 bg-gradient-to-t from-[#1B1345]/92 via-[#241957]/55 to-[#1B1345]/35" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#1B1345]/92 via-[#241957]/52 to-[#1B1345]/30" />
+        <div className="absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-[#E56B2E]/18 blur-[90px] pointer-events-none anim-ambient-drift" />
 
-        <div className="relative z-10 p-12 xl:p-14">
+        <div
+          className={`relative z-10 p-12 xl:p-14 ${
+            introPhase !== 'show' ? 'anim-hero-text' : 'opacity-0'
+          }`}
+          style={{ animationDelay: '120ms' }}
+        >
           <span className="font-display text-2xl font-bold tracking-tight text-white">
-            Mecra
+            Orbit Sohbet
           </span>
         </div>
 
-        <div className="relative z-10 p-12 xl:p-14 max-w-lg">
+        <div
+          className={`relative z-10 p-12 xl:p-14 max-w-lg ${
+            introPhase !== 'show' ? 'anim-hero-text' : 'opacity-0'
+          }`}
+          style={{ animationDelay: '240ms' }}
+        >
           <h1
             className="font-display text-4xl xl:text-[2.6rem] font-semibold tracking-tight text-white leading-[1.14] mb-3"
             style={{ textWrap: 'balance' }}
@@ -205,21 +256,38 @@ export function AuthScreen() {
         </div>
       </div>
 
-      {/* Right clean centered auth card */}
-      <div className="flex items-center justify-center min-h-screen px-5 py-10 sm:px-10">
-        <div className="w-full max-w-[400px] bg-white border border-[#E6E6EE] rounded-2xl p-8 sm:p-9">
+      {/* Right clean centered auth card with subtle ambient glow */}
+      <div className="relative flex items-center justify-center min-h-screen px-5 py-10 sm:px-10 overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-[#34237A]/[0.07] blur-[80px] pointer-events-none anim-ambient-drift"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute -bottom-28 -left-24 w-72 h-72 rounded-full bg-[#E56B2E]/[0.07] blur-[80px] pointer-events-none"
+        />
+
+        <div
+          className={`relative z-10 w-full max-w-[400px] bg-white/95 backdrop-blur-sm border border-[#E6E6EE] rounded-2xl p-8 sm:p-9 shadow-[0_24px_60px_-28px_rgba(27,19,69,0.22)] ${
+            introPhase !== 'show' ? 'anim-auth-card' : 'opacity-0'
+          }`}
+          style={{ animationDelay: '100ms' }}
+        >
           <div className="flex justify-center mb-7">
-            <img
-              src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
-              alt="Logo"
-              className="w-16 h-16 rounded-2xl object-cover ring-4 ring-[#34237A]/10"
-            />
+            <div className="relative group">
+              <div className="absolute -inset-1 rounded-[20px] bg-gradient-to-tr from-[#34237A]/20 to-[#E56B2E]/20 blur-sm opacity-75 group-hover:opacity-100 transition-opacity" />
+              <img
+                src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
+                alt="Logo"
+                className="relative w-16 h-16 rounded-2xl object-cover ring-4 ring-white shadow-md transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-2"
+              />
+            </div>
           </div>
 
           {error && (
             <div
               role="alert"
-              className="mb-5 flex items-start gap-2.5 p-3 rounded-xl bg-red-50 border border-red-200/80 text-red-800 text-[13px] leading-snug"
+              className="mb-5 flex items-start gap-2.5 p-3 rounded-xl bg-red-50 border border-red-200/80 text-red-800 text-[13px] leading-snug anim-field-swap"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
               <span>{error}</span>
@@ -229,14 +297,19 @@ export function AuthScreen() {
           {successMessage && (
             <div
               role="status"
-              className="mb-5 flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-[13px] leading-snug"
+              className="mb-5 flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-[13px] leading-snug anim-field-swap"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
               <span>{successMessage}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
+          <form
+            key={mode}
+            onSubmit={handleSubmit}
+            noValidate
+            className="space-y-3.5 anim-field-swap"
+          >
             {mode === 'register' && (
               <>
                 <div>
@@ -254,7 +327,7 @@ export function AuthScreen() {
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Örn. Deniz Yılmaz"
-                    className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
+                    className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-all"
                   />
                 </div>
                 <div>
@@ -283,7 +356,7 @@ export function AuthScreen() {
                       value={username}
                       onChange={(e) => setUsername(normalizeUsername(e.target.value))}
                       placeholder="denizyilmaz"
-                      className="w-full h-11 pl-8 pr-3.5 text-sm font-mono bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
+                      className="w-full h-11 pl-8 pr-3.5 text-sm font-mono bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-all"
                     />
                   </div>
                 </div>
@@ -305,7 +378,7 @@ export function AuthScreen() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="ornek@alanadi.com"
-                className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
+                className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-all"
               />
             </div>
 
@@ -332,7 +405,7 @@ export function AuthScreen() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={mode === 'register' ? 'En az 6 karakter' : 'Şifreniz'}
-                    className="w-full h-11 px-3.5 pr-11 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
+                    className="w-full h-11 px-3.5 pr-11 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-all"
                   />
                   <button
                     type="button"
@@ -349,7 +422,7 @@ export function AuthScreen() {
             <button
               type="submit"
               disabled={isBusy}
-              className="w-full h-11 mt-1 flex items-center justify-center bg-[#34237A] hover:bg-[#291A63] text-white text-sm font-medium rounded-xl transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34237A]"
+              className="w-full h-11 mt-1 flex items-center justify-center bg-[#34237A] hover:bg-[#291A63] active:scale-[0.985] text-white text-sm font-medium rounded-xl shadow-[0_8px_20px_-10px_rgba(52,35,122,0.75)] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34237A]"
             >
               {submitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -397,7 +470,7 @@ export function AuthScreen() {
                 type="button"
                 onClick={() => void handleGoogleSignIn()}
                 disabled={isBusy}
-                className="w-full h-11 flex items-center justify-center gap-2.5 bg-white border border-[#E0E0EA] hover:border-[#C5C3D6] hover:bg-[#FAFAFC] text-[#1E1B2E] text-sm font-medium rounded-xl transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34237A]"
+                className="w-full h-11 flex items-center justify-center gap-2.5 bg-white border border-[#E0E0EA] hover:border-[#C5C3D6] hover:bg-[#FAFAFC] active:scale-[0.985] text-[#1E1B2E] text-sm font-medium rounded-xl transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34237A]"
               >
                 {googleLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin text-[#6B6880]" />

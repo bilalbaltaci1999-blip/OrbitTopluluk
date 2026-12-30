@@ -65,7 +65,7 @@ function getInitialDraft(user: User): { displayName: string; username: string } 
 
 function buildUsernameSuggestions(baseName: string, currentHandle: string): string[] {
   const fromName = normalizeUsername(baseName.replace(/\s+/g, '_')).slice(0, 16);
-  const seed = fromName.length >= 3 ? fromName : currentHandle.slice(0, 16) || 'mecra';
+  const seed = fromName.length >= 3 ? fromName : currentHandle.slice(0, 16) || 'orbit';
   const candidates = [
     `${seed}_tr`,
     `${seed}1`,
@@ -217,7 +217,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
             className="w-9 h-9 rounded-xl object-cover ring-2 ring-[#34237A]/10"
           />
           <span className="font-display text-lg font-bold tracking-tight text-[#1E1B2E]">
-            Mecra
+            Orbit Sohbet
           </span>
         </div>
 
@@ -261,7 +261,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
               {/* Avatar + optional photo URL toggle */}
               <div className="flex items-center gap-4 pb-5 border-b border-[#EBEBF2]">
                 <Avatar
-                  name={displayName || user.email || 'Mecra'}
+                  name={displayName || user.email || 'Orbit Sohbet'}
                   src={previewAvatarUrl}
                   size="lg"
                   className="ring-2 ring-[#34237A]/10"
@@ -497,7 +497,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
               <div className="px-6 pb-6">
                 <div className="-mt-10 mb-3 relative z-10">
                   <Avatar
-                    name={displayName || user.email || 'Mecra'}
+                    name={displayName || user.email || 'Orbit Sohbet'}
                     src={previewAvatarUrl}
                     size="xl"
                     className="w-20 h-20 text-xl ring-4 ring-white"

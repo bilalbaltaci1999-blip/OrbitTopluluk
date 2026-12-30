@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { auth } from './firebase';
 import {
   deletePost,
@@ -145,13 +145,15 @@ export default function App() {
 
   if (!authReady || profileLoading) {
     return (
-      <div className="min-h-screen bg-[#F5F5F9] flex flex-col items-center justify-center gap-4">
-        <img
-          src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
-          alt="Mecra"
-          className="w-14 h-14 rounded-2xl object-cover ring-4 ring-[#34237A]/10"
-        />
-        <Loader2 className="w-5 h-5 animate-spin text-[#34237A]" />
+      <div className="min-h-screen bg-gradient-to-br from-[#160F3A] via-[#26195E] to-[#34237A] flex flex-col items-center justify-center overflow-hidden">
+        <div className="relative flex items-center justify-center">
+          <span className="absolute w-24 h-24 rounded-3xl border-2 border-[#E56B2E]/50 anim-loader-ring" />
+          <img
+            src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
+            alt="Orbit Sohbet"
+            className="relative w-16 h-16 rounded-2xl object-cover shadow-[0_20px_50px_rgba(0,0,0,0.4)] ring-4 ring-white/15 anim-intro-logo"
+          />
+        </div>
       </div>
     );
   }

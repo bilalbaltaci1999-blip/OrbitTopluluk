@@ -41,7 +41,7 @@ export function MembersView({ currentUserId }: { currentUserId: string }) {
       <div className="bg-white border border-[#E6E6EE] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-xl font-semibold text-[#1E1B2E]">Topluluk</h1>
-          <p className="text-[13px] text-[#6B6880]">Mecra&apos;daki doğrulanmış üyeler</p>
+          <p className="text-[13px] text-[#6B6880]">Orbit Sohbet&apos;teki doğrulanmış üyeler</p>
         </div>
         <div className="relative w-full sm:w-64">
           <Search className="w-4 h-4 text-[#9896A8] absolute left-3.5 top-1/2 -translate-y-1/2" />
