@@ -10,6 +10,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -20,6 +21,7 @@ import { db, handleFirestoreError, OperationType, reconnectFirestore } from '../
 import type {
   AuthProviderKind,
   ChatMessage,
+  FollowRelation,
   GroupChat,
   PostCategory,
   PostItem,
@@ -709,6 +711,96 @@ export async function deleteStoryHighlight(highlightId: string): Promise<void> {
   const path = `highlights/${highlightId}`;
   try {
     await deleteDoc(doc(db, 'highlights', highlightId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function getFollowDocId(followerId: string, followingId: string): string {
+  return `${followerId}_${followingId}`;
+}
+
+export async function fetchFollowingRelations(uid: string): Promise<FollowRelation[]> {
+  const path = 'follows';
+  try {
+    const q = query(
+      collection(db, path),
+      where('followerId', '==', uid),
+      limit(200),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<FollowRelation, 'id'>),
+      }))
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchFollowerRelations(uid: string): Promise<FollowRelation[]> {
+  const path = 'follows';
+  try {
+    const q = query(
+      collection(db, path),
+      where('followingId', '==', uid),
+      limit(200),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<FollowRelation, 'id'>),
+      }))
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function followMember(
+  followerId: string,
+  followingId: string,
+): Promise<void> {
+  if (!followerId || !followingId || followerId === followingId) return;
+  const id = getFollowDocId(followerId, followingId);
+  const path = `follows/${id}`;
+  try {
+    await setDoc(doc(db, 'follows', id), {
+      followerId,
+      followingId,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function unfollowMember(
+  followerId: string,
+  followingId: string,
+): Promise<void> {
+  if (!followerId || !followingId) return;
+  const id = getFollowDocId(followerId, followingId);
+  const path = `follows/${id}`;
+  try {
+    await deleteDoc(doc(db, 'follows', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function removeFollower(
+  currentUid: string,
+  followerUid: string,
+): Promise<void> {
+  if (!currentUid || !followerUid) return;
+  const id = getFollowDocId(followerUid, currentUid);
+  const path = `follows/${id}`;
+  try {
+    await deleteDoc(doc(db, 'follows', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

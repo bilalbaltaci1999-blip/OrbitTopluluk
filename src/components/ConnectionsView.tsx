@@ -1,0 +1,835 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Loader2,
+  MoreHorizontal,
+  Search,
+  UserMinus,
+  UserPlus,
+  UserX,
+  X,
+} from 'lucide-react';
+import type { FollowRelation, PublicProfile } from '../types';
+import { mapFirestoreError } from '../lib/firestoreErrors';
+import {
+  fetchFollowerRelations,
+  fetchFollowingRelations,
+  fetchPublicMembers,
+  followMember,
+  removeFollower,
+  unfollowMember,
+} from '../services/socialService';
+import { Avatar } from './Avatar';
+
+export type ConnectionsTab = 'following' | 'followers' | 'friends' | 'suggested';
+type SortOption = 'default' | 'newest' | 'name';
+
+interface ConnectionsViewProps {
+  profile: PublicProfile;
+  initialTab: ConnectionsTab;
+  members: PublicProfile[];
+  initialFollowing: FollowRelation[];
+  initialFollowers: FollowRelation[];
+  activeStoryAuthorIds?: Set<string>;
+  onClose: () => void;
+  onRelationsChanged: (nextFollowing: FollowRelation[], nextFollowers: FollowRelation[]) => void;
+}
+
+const SORT_LABELS: Record<SortOption, string> = {
+  default: 'Varsayılana göre sırala',
+  newest: 'En yeni',
+  name: 'Ada göre (A-Z)',
+};
+
+export function ConnectionsView({
+  profile,
+  initialTab,
+  members: initialMembers,
+  initialFollowing,
+  initialFollowers,
+  activeStoryAuthorIds,
+  onClose,
+  onRelationsChanged,
+}: ConnectionsViewProps) {
+  const [activeTab, setActiveTab] = useState<ConnectionsTab>(initialTab);
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState<SortOption>('default');
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+
+  const [manageMode, setManageMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkWorking, setBulkWorking] = useState(false);
+
+  const [members, setMembers] = useState<PublicProfile[]>(initialMembers);
+  const [following, setFollowing] = useState<FollowRelation[]>(initialFollowing);
+  const [followers, setFollowers] = useState<FollowRelation[]>(initialFollowers);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [menuMember, setMenuMember] = useState<PublicProfile | null>(null);
+  const [previewMember, setPreviewMember] = useState<PublicProfile | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [memberList, followingList, followerList] = await Promise.all([
+          fetchPublicMembers(),
+          fetchFollowingRelations(profile.uid),
+          fetchFollowerRelations(profile.uid),
+        ]);
+        if (!active) return;
+        const others = memberList.filter((m) => m.uid !== profile.uid);
+        setMembers(others);
+        setFollowing(followingList);
+        setFollowers(followerList);
+        onRelationsChanged(followingList, followerList);
+      } catch (err) {
+        if (!active) return;
+        setError(
+          mapFirestoreError(
+            err,
+            'Takip listesi yüklenemedi. Lütfen tekrar deneyin.',
+          ),
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.uid]);
+
+  const membersById = useMemo(() => {
+    const map = new Map<string, PublicProfile>();
+    for (const m of members) map.set(m.uid, m);
+    return map;
+  }, [members]);
+
+  const followingIds = useMemo(
+    () => new Set(following.map((r) => r.followingId)),
+    [following],
+  );
+  const followerIds = useMemo(
+    () => new Set(followers.map((r) => r.followerId)),
+    [followers],
+  );
+
+  const followingTimeMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of following) map.set(r.followingId, r.createdAt?.toMillis?.() ?? 0);
+    return map;
+  }, [following]);
+
+  const followingProfiles = useMemo(
+    () =>
+      following
+        .map((r) => membersById.get(r.followingId))
+        .filter((m): m is PublicProfile => Boolean(m)),
+    [following, membersById],
+  );
+
+  const followerProfiles = useMemo(
+    () =>
+      followers
+        .map((r) => membersById.get(r.followerId))
+        .filter((m): m is PublicProfile => Boolean(m)),
+    [followers, membersById],
+  );
+
+  const friendProfiles = useMemo(
+    () => followingProfiles.filter((m) => followerIds.has(m.uid)),
+    [followingProfiles, followerIds],
+  );
+
+  const suggestedProfiles = useMemo(
+    () => members.filter((m) => !followingIds.has(m.uid)),
+    [members, followingIds],
+  );
+
+  const visibleList = useMemo(() => {
+    let base: PublicProfile[];
+    if (activeTab === 'following') base = followingProfiles;
+    else if (activeTab === 'followers') base = followerProfiles;
+    else if (activeTab === 'friends') base = friendProfiles;
+    else base = suggestedProfiles;
+
+    const q = search.trim().toLowerCase();
+    const filtered = q
+      ? base.filter(
+          (m) =>
+            m.displayName.toLowerCase().includes(q) ||
+            m.username.toLowerCase().includes(q),
+        )
+      : base;
+
+    if (activeTab !== 'following') return filtered;
+
+    const copy = [...filtered];
+    if (sortBy === 'newest') {
+      copy.sort(
+        (a, b) => (followingTimeMap.get(b.uid) ?? 0) - (followingTimeMap.get(a.uid) ?? 0),
+      );
+    } else if (sortBy === 'name') {
+      copy.sort((a, b) =>
+        a.displayName.localeCompare(b.displayName, 'tr-TR', { sensitivity: 'base' }),
+      );
+    }
+    return copy;
+  }, [
+    activeTab,
+    followingProfiles,
+    followerProfiles,
+    friendProfiles,
+    suggestedProfiles,
+    search,
+    sortBy,
+    followingTimeMap,
+  ]);
+
+  const handleFollow = async (target: PublicProfile) => {
+    if (busyUid) return;
+    setError(null);
+    setBusyUid(target.uid);
+    try {
+      await followMember(profile.uid, target.uid);
+      const nextFollowing: FollowRelation[] = [
+        {
+          id: `${profile.uid}_${target.uid}`,
+          followerId: profile.uid,
+          followingId: target.uid,
+          createdAt: null,
+        },
+        ...following.filter((r) => r.followingId !== target.uid),
+      ];
+      setFollowing(nextFollowing);
+      onRelationsChanged(nextFollowing, followers);
+      setToast(`${target.displayName} takip ediliyor.`);
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Takip işlemi tamamlanamadı.'));
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleUnfollow = async (target: PublicProfile) => {
+    if (busyUid) return;
+    setError(null);
+    setBusyUid(target.uid);
+    try {
+      await unfollowMember(profile.uid, target.uid);
+      const nextFollowing = following.filter((r) => r.followingId !== target.uid);
+      setFollowing(nextFollowing);
+      onRelationsChanged(nextFollowing, followers);
+      setToast(`${target.displayName} takipten çıkarıldı.`);
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Takipten çıkma işlemi tamamlanamadı.'));
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleRemoveFollower = async (target: PublicProfile) => {
+    if (busyUid) return;
+    setError(null);
+    setBusyUid(target.uid);
+    try {
+      await removeFollower(profile.uid, target.uid);
+      const nextFollowers = followers.filter((r) => r.followerId !== target.uid);
+      setFollowers(nextFollowers);
+      onRelationsChanged(following, nextFollowers);
+      setToast(`${target.displayName} takipçilerden kaldırıldı.`);
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Takipçi kaldırılamadı.'));
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const toggleSelect = (uid: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(uid)) next.delete(uid);
+      else next.add(uid);
+      return next;
+    });
+  };
+
+  const handleBulkUnfollow = async () => {
+    if (selectedIds.size === 0 || bulkWorking) return;
+    setError(null);
+    setBulkWorking(true);
+    try {
+      const ids = Array.from(selectedIds);
+      await Promise.all(ids.map((uid) => unfollowMember(profile.uid, uid)));
+      const nextFollowing = following.filter((r) => !selectedIds.has(r.followingId));
+      setFollowing(nextFollowing);
+      onRelationsChanged(nextFollowing, followers);
+      setToast(`${ids.length} kişi takipten çıkarıldı.`);
+      setSelectedIds(new Set());
+      setManageMode(false);
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Toplu işlem tamamlanamadı.'));
+    } finally {
+      setBulkWorking(false);
+    }
+  };
+
+  const switchTab = (tab: ConnectionsTab) => {
+    setActiveTab(tab);
+    setSortMenuOpen(false);
+    if (tab !== 'following') {
+      setManageMode(false);
+      setSelectedIds(new Set());
+    }
+  };
+
+  const tabs: Array<{ id: ConnectionsTab; label: string; count?: number }> = [
+    { id: 'following', label: 'Takipte', count: followingProfiles.length },
+    { id: 'followers', label: 'Takipçiler', count: followerProfiles.length },
+    { id: 'friends', label: 'Arkadaşlar', count: friendProfiles.length },
+    { id: 'suggested', label: 'Önerilen' },
+  ];
+
+  const renderActionButton = (member: PublicProfile) => {
+    const isFollowing = followingIds.has(member.uid);
+    const isFollower = followerIds.has(member.uid);
+    const isBusy = busyUid === member.uid;
+
+    if (activeTab === 'following') {
+      return (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => void handleUnfollow(member)}
+          className="h-9 min-w-[108px] px-4 rounded-lg bg-[#F1F1F4] hover:bg-[#E6E6EC] text-[13.5px] font-semibold text-[#12101A] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
+        >
+          {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Takip ediliyor'}
+        </button>
+      );
+    }
+
+    if (activeTab === 'followers') {
+      if (isFollowing) {
+        return (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleUnfollow(member)}
+            className="h-9 min-w-[96px] px-4 rounded-lg bg-[#F1F1F4] hover:bg-[#E6E6EC] text-[13.5px] font-semibold text-[#12101A] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
+          >
+            {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Arkadaşlar'}
+          </button>
+        );
+      }
+      return (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => void handleFollow(member)}
+          className="h-9 min-w-[96px] px-4 rounded-lg bg-[#FE2C55] hover:bg-[#E4254B] text-[13.5px] font-semibold text-white transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
+        >
+          {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Geri takip et'}
+        </button>
+      );
+    }
+
+    if (activeTab === 'friends') {
+      return (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => void handleUnfollow(member)}
+          className="h-9 min-w-[96px] px-4 rounded-lg bg-[#F1F1F4] hover:bg-[#E6E6EC] text-[13.5px] font-semibold text-[#12101A] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
+        >
+          {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Arkadaşlar'}
+        </button>
+      );
+    }
+
+    // suggested tab
+    if (isFollowing) {
+      return (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => void handleUnfollow(member)}
+          className="h-9 min-w-[100px] px-4 rounded-lg bg-[#F1F1F4] hover:bg-[#E6E6EC] text-[13.5px] font-semibold text-[#12101A] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
+        >
+          {isBusy ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : isFollower ? (
+            'Arkadaşlar'
+          ) : (
+            'Takip ediliyor'
+          )}
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        disabled={isBusy}
+        onClick={() => void handleFollow(member)}
+        className="h-9 min-w-[100px] px-4 rounded-lg bg-[#FE2C55] hover:bg-[#E4254B] text-[13.5px] font-semibold text-white transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
+      >
+        {isBusy ? (
+          <Loader2 className="w-4 h-4 animate-spin" />
+        ) : isFollower ? (
+          'Geri takip et'
+        ) : (
+          'Takip et'
+        )}
+      </button>
+    );
+  };
+
+  const emptyMessage = search.trim()
+    ? 'Aramanızla eşleşen kullanıcı bulunamadı.'
+    : activeTab === 'following'
+      ? 'Henüz kimseyi takip etmiyorsunuz.'
+      : activeTab === 'followers'
+        ? 'Henüz takipçiniz yok.'
+        : activeTab === 'friends'
+          ? 'Karşılıklı takipleştiğiniz arkadaşlar burada görünür.'
+          : 'Şu an önerilecek yeni üye bulunmuyor.';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 bg-white flex flex-col"
+    >
+      {toast && (
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-[#12101A] text-white text-xs font-semibold shadow-lg">
+          {toast}
+        </div>
+      )}
+
+      {/* Top Header Bar */}
+      <header className="shrink-0 bg-white border-b border-[#EFEFF5]">
+        <div className="max-w-[960px] mx-auto h-14 px-3 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Geri"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-6 h-6" strokeWidth={2} />
+          </button>
+
+          <h1 className="text-[17px] font-bold text-[#12101A] tracking-tight truncate px-2">
+            {profile.username}
+          </h1>
+
+          <button
+            type="button"
+            onClick={() => switchTab('suggested')}
+            aria-label="Kişi keşfet"
+            title="Önerilen üyeler"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+          >
+            <UserPlus className="w-[22px] h-[22px]" strokeWidth={1.9} />
+          </button>
+        </div>
+
+        {/* 4-Tab Underline Bar */}
+        <div className="max-w-[960px] mx-auto grid grid-cols-4 px-1">
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchTab(tab.id)}
+                className={`relative h-11 px-1 flex items-center justify-center gap-1 text-[13.5px] sm:text-[14.5px] whitespace-nowrap transition-colors cursor-pointer ${
+                  isActive
+                    ? 'font-bold text-[#12101A]'
+                    : 'font-medium text-[#7B7891] hover:text-[#12101A]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {typeof tab.count === 'number' && (
+                  <span className="tabular-nums">{tab.count}</span>
+                )}
+                {isActive && (
+                  <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-[#12101A] rounded-full" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-[960px] mx-auto px-3 sm:px-4 pt-3 pb-24">
+          {/* Search Bar */}
+          <div className="relative">
+            <Search
+              className="w-[18px] h-[18px] text-[#7B7891] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={2}
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Ara"
+              className="w-full h-10 pl-10 pr-9 rounded-xl bg-[#F4F4F6] text-[14.5px] text-[#12101A] placeholder:text-[#7B7891] outline-none focus:bg-[#EFEFF3] transition-colors"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Aramayı temizle"
+                className="w-6 h-6 rounded-full bg-[#D8D8E2] text-white flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={2.5} />
+              </button>
+            )}
+          </div>
+
+          {/* Sort & Manage Row (Takipte tab) */}
+          {activeTab === 'following' && (
+            <div className="mt-3 mb-1 flex items-center justify-between gap-2 relative">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setSortMenuOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1 py-1 text-[13.5px] font-semibold text-[#12101A] hover:opacity-75 cursor-pointer"
+                >
+                  <span>{SORT_LABELS[sortBy]}</span>
+                  <ChevronDown className="w-4 h-4" strokeWidth={2.2} />
+                </button>
+
+                {sortMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-10"
+                      onClick={() => setSortMenuOpen(false)}
+                    />
+                    <div className="absolute left-0 top-full mt-1 z-20 min-w-[200px] bg-white border border-[#E6E6EE] rounded-xl shadow-lg py-1 overflow-hidden">
+                      {(Object.keys(SORT_LABELS) as SortOption[]).map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => {
+                            setSortBy(opt);
+                            setSortMenuOpen(false);
+                          }}
+                          className={`w-full px-3.5 py-2.5 text-left text-[13.5px] flex items-center justify-between hover:bg-[#F5F5F9] cursor-pointer ${
+                            sortBy === opt
+                              ? 'font-semibold text-[#12101A]'
+                              : 'text-[#5A576C]'
+                          }`}
+                        >
+                          <span>{SORT_LABELS[opt]}</span>
+                          {sortBy === opt && <Check className="w-4 h-4 text-[#FE2C55]" />}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {followingProfiles.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManageMode((prev) => !prev);
+                    setSelectedIds(new Set());
+                  }}
+                  className="py-1 text-[13.5px] font-semibold text-[#12101A] hover:opacity-75 cursor-pointer"
+                >
+                  {manageMode ? 'Bitti' : 'Yönet'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Error Banner */}
+          {error && (
+            <div className="mt-3 flex items-start gap-2.5 p-3 rounded-xl bg-red-50 border border-red-200/80 text-red-800 text-[13px]">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* List Content */}
+          {loading ? (
+            <div className="py-16 flex items-center justify-center gap-2 text-xs text-[#7B7891]">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Yükleniyor...</span>
+            </div>
+          ) : visibleList.length === 0 ? (
+            <div className="py-16 px-4 text-center space-y-3">
+              <p className="text-[14px] text-[#7B7891]">{emptyMessage}</p>
+              {activeTab !== 'suggested' && !search.trim() && suggestedProfiles.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => switchTab('suggested')}
+                  className="h-9 px-5 rounded-lg bg-[#FE2C55] hover:bg-[#E4254B] text-white text-[13px] font-semibold cursor-pointer"
+                >
+                  Önerilenleri gör
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="mt-2 divide-y divide-transparent">
+              {visibleList.map((member) => {
+                const hasStory = activeStoryAuthorIds?.has(member.uid) ?? false;
+                const isSelected = selectedIds.has(member.uid);
+
+                return (
+                  <div
+                    key={member.uid}
+                    className="py-2.5 flex items-center gap-3"
+                  >
+                    {manageMode && activeTab === 'following' && (
+                      <button
+                        type="button"
+                        onClick={() => toggleSelect(member.uid)}
+                        aria-label={`${member.displayName} seç`}
+                        className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-[#FE2C55] border-[#FE2C55] text-white'
+                            : 'border-[#CFCFD9] bg-white'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+                      </button>
+                    )}
+
+                    {/* Avatar */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        manageMode && activeTab === 'following'
+                          ? toggleSelect(member.uid)
+                          : setPreviewMember(member)
+                      }
+                      className={`shrink-0 rounded-full cursor-pointer ${
+                        hasStory
+                          ? 'p-[2px] bg-gradient-to-tr from-[#FE2C55] via-[#E1306C] to-[#25F4EE]'
+                          : ''
+                      }`}
+                    >
+                      <div className={hasStory ? 'p-[2px] bg-white rounded-full' : ''}>
+                        <Avatar
+                          name={member.displayName}
+                          src={member.photoURL}
+                          size="md"
+                        />
+                      </div>
+                    </button>
+
+                    {/* Identity */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        manageMode && activeTab === 'following'
+                          ? toggleSelect(member.uid)
+                          : setPreviewMember(member)
+                      }
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <p className="text-[15px] font-semibold text-[#12101A] truncate leading-snug">
+                        {member.displayName}
+                      </p>
+                      {activeTab === 'following' && member.postsCount > 0 ? (
+                        <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-[#F1F1F4] text-[11.5px] font-medium text-[#6B6880] leading-none tabular-nums">
+                          {member.postsCount} gönderi
+                        </span>
+                      ) : (
+                        <p className="text-[13px] text-[#7B7891] truncate leading-snug mt-0.5">
+                          {member.username}
+                        </p>
+                      )}
+                    </button>
+
+                    {/* Actions */}
+                    {!(manageMode && activeTab === 'following') && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {renderActionButton(member)}
+                        <button
+                          type="button"
+                          onClick={() => setMenuMember(member)}
+                          aria-label="Diğer seçenekler"
+                          className="w-8 h-9 rounded-lg flex items-center justify-center text-[#5A576C] hover:bg-[#F4F4F6] cursor-pointer"
+                        >
+                          <MoreHorizontal className="w-5 h-5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bulk Action Bar in Manage Mode */}
+      {manageMode && activeTab === 'following' && selectedIds.size > 0 && (
+        <div className="shrink-0 bg-white border-t border-[#EFEFF5] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <div className="max-w-[960px] mx-auto flex items-center justify-between gap-3">
+            <span className="text-[13.5px] font-medium text-[#5A576C] tabular-nums">
+              {selectedIds.size} kişi seçildi
+            </span>
+            <button
+              type="button"
+              disabled={bulkWorking}
+              onClick={() => void handleBulkUnfollow()}
+              className="h-10 px-5 rounded-lg bg-[#FE2C55] hover:bg-[#E4254B] text-white text-[13.5px] font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {bulkWorking && <Loader2 className="w-4 h-4 animate-spin" />}
+              Takibi bırak
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Three-Dot Action Sheet */}
+      {menuMember && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/45 flex items-end"
+          onClick={() => setMenuMember(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[600px] mx-auto bg-white rounded-t-2xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl space-y-1"
+          >
+            <div className="w-10 h-1 rounded-full bg-[#D9D9E3] mx-auto mb-3" />
+            <div className="flex items-center gap-3 px-2 pb-3 border-b border-[#F0F0F5]">
+              <Avatar name={menuMember.displayName} src={menuMember.photoURL} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[14.5px] font-semibold text-[#12101A] truncate">
+                  {menuMember.displayName}
+                </p>
+                <p className="text-xs text-[#7B7891] truncate">@{menuMember.username}</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const target = menuMember;
+                setMenuMember(null);
+                setPreviewMember(target);
+              }}
+              className="w-full py-3 px-2.5 text-left text-[14.5px] font-medium text-[#12101A] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
+            >
+              Profili görüntüle
+            </button>
+
+            {followingIds.has(menuMember.uid) ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = menuMember;
+                  setMenuMember(null);
+                  void handleUnfollow(target);
+                }}
+                className="w-full py-3 px-2.5 flex items-center gap-2.5 text-[14.5px] font-medium text-red-600 hover:bg-red-50 rounded-xl cursor-pointer"
+              >
+                <UserMinus className="w-4 h-4" />
+                Takibi bırak
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = menuMember;
+                  setMenuMember(null);
+                  void handleFollow(target);
+                }}
+                className="w-full py-3 px-2.5 flex items-center gap-2.5 text-[14.5px] font-medium text-[#FE2C55] hover:bg-rose-50 rounded-xl cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                {followerIds.has(menuMember.uid) ? 'Geri takip et' : 'Takip et'}
+              </button>
+            )}
+
+            {followerIds.has(menuMember.uid) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = menuMember;
+                  setMenuMember(null);
+                  void handleRemoveFollower(target);
+                }}
+                className="w-full py-3 px-2.5 flex items-center gap-2.5 text-[14.5px] font-medium text-red-600 hover:bg-red-50 rounded-xl cursor-pointer"
+              >
+                <UserX className="w-4 h-4" />
+                Bu takipçiyi kaldır
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Member Mini Profile Preview */}
+      {previewMember && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setPreviewMember(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[340px] bg-white rounded-2xl p-6 text-center shadow-2xl relative"
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewMember(null)}
+              aria-label="Kapat"
+              className="absolute top-3 right-3 w-8 h-8 rounded-full hover:bg-[#F5F5F9] flex items-center justify-center text-[#5A576C] cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="flex justify-center mb-3">
+              <Avatar
+                name={previewMember.displayName}
+                src={previewMember.photoURL}
+                size="lg"
+              />
+            </div>
+            <h2 className="font-display text-lg font-bold text-[#12101A]">
+              {previewMember.displayName}
+            </h2>
+            <p className="text-xs font-mono text-[#7B7891] mt-0.5">
+              @{previewMember.username}
+            </p>
+            {previewMember.bio && (
+              <p className="mt-3 text-[13px] text-[#4E4B63] leading-relaxed">
+                {previewMember.bio}
+              </p>
+            )}
+            <p className="mt-3 text-xs text-[#7B7891] tabular-nums">
+              {Math.max(0, previewMember.postsCount)} gönderi
+            </p>
+            <div className="mt-5 flex justify-center">
+              {renderActionButton(previewMember)}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

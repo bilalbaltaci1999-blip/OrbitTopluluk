@@ -112,4 +112,11 @@ export interface StoryDraft {
   savedAt: number;
 }
 
+export interface FollowRelation {
+  id: string;
+  followerId: string;
+  followingId: string;
+  createdAt: Timestamp | null;
+}
+
 export type AppView = 'feed' | 'members' | 'activity' | 'profile';

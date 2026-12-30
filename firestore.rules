@@ -169,6 +169,16 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidFollow(data, followId) {
+      return data.keys().hasAll(['followerId', 'followingId', 'createdAt']) &&
+        data.keys().hasOnly(['followerId', 'followingId', 'createdAt']) &&
+        isValidId(data.followerId) &&
+        isValidId(data.followingId) &&
+        data.followerId != data.followingId &&
+        followId == data.followerId + '_' + data.followingId &&
+        data.createdAt is timestamp;
+    }
+
     // 1. Private User PII (strictly owner-only)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
@@ -433,6 +443,25 @@ service cloud.firestore {
       allow delete: if isVerified() &&
         isValidId(highlightId) &&
         existing().authorId == request.auth.uid;
+    }
+
+    // 10. Follow Relations (Takipte / Takipçiler / Arkadaşlar)
+    match /follows/{followId} {
+      allow get: if isVerified() &&
+        isValidId(followId) &&
+        (existing().followerId == request.auth.uid || existing().followingId == request.auth.uid);
+      allow list: if isVerified() &&
+        (resource.data.followerId == request.auth.uid || resource.data.followingId == request.auth.uid);
+      allow create: if isVerified() &&
+        isValidId(followId) &&
+        isValidFollow(incoming(), followId) &&
+        incoming().followerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().followingId));
+      allow update: if false;
+      allow delete: if isVerified() &&
+        isValidId(followId) &&
+        (existing().followerId == request.auth.uid || existing().followingId == request.auth.uid);
     }
   }
 }

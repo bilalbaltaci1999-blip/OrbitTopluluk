@@ -22,6 +22,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type {
+  FollowRelation,
   PostCategory,
   PostItem,
   PublicProfile,
@@ -33,6 +34,8 @@ import { getStoryThemeClass } from '../lib/storyThemes';
 import {
   deletePost,
   deleteStoryHighlight,
+  fetchFollowerRelations,
+  fetchFollowingRelations,
   fetchMyStories,
   fetchPublicMembers,
   fetchUserHighlights,
@@ -42,6 +45,7 @@ import {
   updatePost,
 } from '../services/socialService';
 import { Avatar } from './Avatar';
+import { ConnectionsView, type ConnectionsTab } from './ConnectionsView';
 import { EditProfileView } from './EditProfileView';
 import { PostCard } from './PostCard';
 import { StoryComposerModal } from './StoryComposerModal';
@@ -110,13 +114,15 @@ export function ProfileView({
   const [profileNote, setProfileNote] = useState(() => loadProfileNote(profile.uid));
   const [noteDraft, setNoteDraft] = useState('');
   const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
-  const [membersSheetOpen, setMembersSheetOpen] = useState(false);
+  const [connectionsTab, setConnectionsTab] = useState<ConnectionsTab | null>(null);
 
   // Real Firestore data
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [highlights, setHighlights] = useState<StoryHighlight[]>([]);
   const [myStories, setMyStories] = useState<StoryItem[]>([]);
   const [members, setMembers] = useState<PublicProfile[]>([]);
+  const [followingRelations, setFollowingRelations] = useState<FollowRelation[]>([]);
+  const [followerRelations, setFollowerRelations] = useState<FollowRelation[]>([]);
   const [drafts, setDrafts] = useState<StoryDraft[]>(() => loadStoryDrafts(profile.uid));
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [loadingPosts, setLoadingPosts] = useState(true);
@@ -140,17 +146,22 @@ export function ProfileView({
       setLoadingPosts(true);
       setProfileError(null);
       try {
-        const [list, highlightList, storyList, memberList] = await Promise.all([
-          fetchUserPosts(profile.uid),
-          fetchUserHighlights(profile.uid).catch(() => [] as StoryHighlight[]),
-          fetchMyStories(profile.uid).catch(() => [] as StoryItem[]),
-          fetchPublicMembers().catch(() => [] as PublicProfile[]),
-        ]);
+        const [list, highlightList, storyList, memberList, followingList, followerList] =
+          await Promise.all([
+            fetchUserPosts(profile.uid),
+            fetchUserHighlights(profile.uid).catch(() => [] as StoryHighlight[]),
+            fetchMyStories(profile.uid).catch(() => [] as StoryItem[]),
+            fetchPublicMembers().catch(() => [] as PublicProfile[]),
+            fetchFollowingRelations(profile.uid).catch(() => [] as FollowRelation[]),
+            fetchFollowerRelations(profile.uid).catch(() => [] as FollowRelation[]),
+          ]);
         if (!active) return;
         setPosts(list);
         setHighlights(highlightList);
         setMyStories(storyList);
         setMembers(memberList.filter((m) => m.uid !== profile.uid));
+        setFollowingRelations(followingList);
+        setFollowerRelations(followerList);
         const liked = await fetchUserLikedPostIds(
           list.map((p) => p.id),
           profile.uid,
@@ -326,9 +337,9 @@ export function ProfileView({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setMembersSheetOpen(true)}
-              aria-label="Topluluk üyeleri"
-              title="Topluluk üyeleri"
+              onClick={() => setConnectionsTab('suggested')}
+              aria-label="Kişi ekle ve önerilen üyeler"
+              title="Kişi keşfet"
               className="relative w-9 h-9 rounded-full bg-black/55 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-xs transition-colors cursor-pointer"
             >
               <UserPlus className="w-[17px] h-[17px]" strokeWidth={2} />
@@ -385,24 +396,24 @@ export function ProfileView({
             <div className="mt-3.5 flex items-center gap-5 sm:gap-7">
               <button
                 type="button"
-                onClick={() => setActiveTab('posts')}
+                onClick={() => setConnectionsTab('following')}
                 className="text-left cursor-pointer"
               >
                 <p className="text-[17px] font-bold text-[#12101A] leading-none tabular-nums">
-                  {Math.max(0, profile.postsCount)}
+                  {followingRelations.length}
                 </p>
-                <p className="text-[12px] text-[#7B7891] mt-1">Gönderi</p>
+                <p className="text-[12px] text-[#7B7891] mt-1">Takipte</p>
               </button>
 
               <button
                 type="button"
-                onClick={() => setMembersSheetOpen(true)}
+                onClick={() => setConnectionsTab('followers')}
                 className="text-left cursor-pointer"
               >
                 <p className="text-[17px] font-bold text-[#12101A] leading-none tabular-nums">
-                  {members.length}
+                  {followerRelations.length}
                 </p>
-                <p className="text-[12px] text-[#7B7891] mt-1">Üye</p>
+                <p className="text-[12px] text-[#7B7891] mt-1">Takipçiler</p>
               </button>
 
               <button
@@ -976,52 +987,20 @@ export function ProfileView({
         </div>
       )}
 
-      {/* Community Members Sheet */}
-      {membersSheetOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/45 flex items-end"
-          onClick={() => setMembersSheetOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white rounded-t-2xl px-5 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-h-[65vh] flex flex-col shadow-2xl"
-          >
-            <div className="relative flex items-center justify-center mb-3 shrink-0">
-              <h2 className="text-[16px] font-bold text-[#1E1B2E]">
-                Topluluk üyeleri ({members.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => setMembersSheetOpen(false)}
-                aria-label="Kapat"
-                className="absolute right-0 w-8 h-8 flex items-center justify-center hover:bg-[#F5F5F9] rounded-full cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="overflow-y-auto divide-y divide-[#F2F2F6]">
-              {members.length === 0 ? (
-                <p className="py-8 text-center text-xs text-[#8A889E]">
-                  Henüz başka üye bulunmuyor.
-                </p>
-              ) : (
-                members.map((m) => (
-                  <div key={m.uid} className="py-2.5 flex items-center gap-3">
-                    <Avatar name={m.displayName} src={m.photoURL} size="sm" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-[#1E1B2E] truncate">
-                        {m.displayName}
-                      </p>
-                      <p className="text-xs font-mono text-[#7B7891] truncate">
-                        @{m.username}
-                      </p>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+      {/* Connections Full-Screen View (Takipte / Takipçiler / Arkadaşlar / Önerilen) */}
+      {connectionsTab && (
+        <ConnectionsView
+          profile={profile}
+          initialTab={connectionsTab}
+          members={members}
+          initialFollowing={followingRelations}
+          initialFollowers={followerRelations}
+          onClose={() => setConnectionsTab(null)}
+          onRelationsChanged={(nextFollowing, nextFollowers) => {
+            setFollowingRelations(nextFollowing);
+            setFollowerRelations(nextFollowers);
+          }}
+        />
       )}
 
       {/* Edit Profile Full-Screen View */}

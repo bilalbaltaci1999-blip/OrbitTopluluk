@@ -488,6 +488,33 @@
         }
       },
       "required": ["id", "authorId", "title", "coverTheme", "coverImageURL", "coverText", "storyIds", "visibility", "createdAt", "updatedAt"]
+    },
+    "Follow": {
+      "title": "Follow",
+      "description": "Directed follow relationship between two verified users.",
+      "type": "object",
+      "properties": {
+        "followerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who follows."
+        },
+        "followingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user being followed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when followed."
+        }
+      },
+      "required": ["followerId", "followingId", "createdAt"]
     }
   },
   "firestore": {
@@ -526,6 +553,10 @@
     "/highlights/{highlightId}": {
       "schema": { "$ref": "#/entities/StoryHighlight" },
       "description": "Profile story highlights curated by members."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/Follow" },
+      "description": "Directed follow edges enabling Takipte, Takipçiler, and Arkadaşlar lists."
     }
   }
 }
