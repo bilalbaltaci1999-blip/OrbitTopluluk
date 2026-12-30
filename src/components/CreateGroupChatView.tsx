@@ -62,7 +62,8 @@ export function CreateGroupChatView({
   };
 
   return (
-    <div className="bg-white border border-[#E6E6EE] rounded-2xl overflow-hidden flex flex-col min-h-[560px]">
+    <div className="fixed inset-0 z-40 h-[100dvh] bg-white lg:bg-[#F5F5F9] lg:p-4 flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]">
+      <div className="w-full max-w-[720px] mx-auto flex-1 min-h-0 bg-white lg:border lg:border-[#E6E6EE] lg:rounded-2xl overflow-hidden flex flex-col">
       {/* Header matching reference: Back | Grup sohbeti oluştur | Spacer */}
       <div className="px-3 h-14 flex items-center justify-between gap-2 shrink-0">
         <button
@@ -117,7 +118,7 @@ export function CreateGroupChatView({
       </div>
 
       {/* Recommended List */}
-      <div className="flex-1 overflow-y-auto px-4 pb-4">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4">
         <h2 className="text-[13px] font-semibold text-[#1E1B2E] pt-1 pb-2.5">
           Önerilen
         </h2>
@@ -179,6 +180,7 @@ export function CreateGroupChatView({
           {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
           {selectedIds.size > 0 ? `Oluştur (${selectedIds.size})` : 'Oluştur'}
         </button>
+      </div>
       </div>
     </div>
   );

@@ -14,7 +14,6 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Keyboard,
-  Link2,
   Loader2,
   Mic,
   MicOff,
@@ -56,6 +55,7 @@ import {
   WALLPAPER_OPTIONS,
   type ChatPrefs,
 } from '../lib/chatPrefs';
+import { compressChatImageFile } from '../lib/imageUpload';
 import { validatePhotoUrl } from '../lib/validation';
 import type { ChatMessage, GroupChat, PostItem, PublicProfile, StoryItem } from '../types';
 import { Avatar } from './Avatar';
@@ -76,6 +76,7 @@ interface MediaThumb {
   url: string;
   name: string;
   isLocal: boolean;
+  file?: File;
 }
 
 interface GroupChatViewProps {
@@ -104,7 +105,7 @@ function parseImageMessage(raw: string): ParsedImageMessage | null {
   const newlineIdx = rest.indexOf('\n');
   const url = (newlineIdx === -1 ? rest : rest.slice(0, newlineIdx)).trim();
   const caption = newlineIdx === -1 ? '' : rest.slice(newlineIdx + 1).trim();
-  if (!url || validatePhotoUrl(url) !== null || !url.startsWith('https://')) {
+  if (!url || validatePhotoUrl(url) !== null) {
     return null;
   }
   return { url, caption };
@@ -179,8 +180,7 @@ export function GroupChatView({
   const [thumbs, setThumbs] = useState<MediaThumb[]>([]);
   const [selectedThumb, setSelectedThumb] = useState<MediaThumb | null>(null);
   const [thumbCaption, setThumbCaption] = useState('');
-  const [showImageUrlInput, setShowImageUrlInput] = useState(false);
-  const [imageUrlDraft, setImageUrlDraft] = useState('');
+  const [compressingImage, setCompressingImage] = useState(false);
   const albumInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const thumbUrlsRef = useRef<string[]>([]);
@@ -285,20 +285,22 @@ export function GroupChatView({
     );
   }, [messages, searchQuery]);
 
-  const sendDirectText = async (body: string) => {
+  const sendDirectText = async (body: string): Promise<boolean> => {
     const trimmed = body.trim();
-    if (!trimmed || sending) return;
+    if (!trimmed || sending) return false;
     if (prefs.blocked) {
       setToast('Engellenmiş sohbete mesaj gönderilemez.');
-      return;
+      return false;
     }
     setSendError(null);
     setSending(true);
     try {
       await sendChatMessage({ chatId: chat.id, sender: profile, text: trimmed });
       setText('');
+      return true;
     } catch {
       setSendError('Mesaj gönderilemedi. Lütfen tekrar deneyin.');
+      return false;
     } finally {
       setSending(false);
     }
@@ -359,7 +361,7 @@ export function GroupChatView({
     const seen = new Set<string>();
     const list: MediaThumb[] = [];
     for (const st of storyMedia) {
-      if (st.imageURL && st.imageURL.startsWith('https://') && !seen.has(st.imageURL)) {
+      if (st.imageURL && validatePhotoUrl(st.imageURL) === null && !seen.has(st.imageURL)) {
         seen.add(st.imageURL);
         list.push({
           id: `story_${st.id}`,
@@ -384,32 +386,50 @@ export function GroupChatView({
 
   const handleMediaSelected = (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const added: MediaThumb[] = Array.from(files).map((file, idx) => {
+    const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (imageFiles.length === 0) {
+      setToast('Lütfen galeriden bir fotoğraf seçin.');
+      return;
+    }
+    const added: MediaThumb[] = imageFiles.map((file, idx) => {
       const url = URL.createObjectURL(file);
       thumbUrlsRef.current.push(url);
-      return { id: `${Date.now()}_${idx}`, url, name: file.name, isLocal: true };
+      return { id: `${Date.now()}_${idx}`, url, name: file.name, isLocal: true, file };
     });
     setThumbs((prev) => [...added, ...prev].slice(0, 14));
     setSelectedThumb(added[0]);
     setThumbCaption('');
-    setShowImageUrlInput(false);
     setDrawer('plus');
   };
 
-  const handleSendImageUrl = async (url: string, caption: string) => {
-    const trimmedUrl = url.trim();
-    const validationErr = validatePhotoUrl(trimmedUrl);
-    if (!trimmedUrl || validationErr || !trimmedUrl.startsWith('https://')) {
-      setToast('Lütfen geçerli bir https:// görsel bağlantısı girin.');
+  const handleSendSelectedThumb = async (thumb: MediaThumb, caption: string) => {
+    if (compressingImage || sending) return;
+    let payloadUrl = thumb.url;
+    if (thumb.isLocal && thumb.file) {
+      setCompressingImage(true);
+      try {
+        payloadUrl = await compressChatImageFile(thumb.file);
+      } catch (err) {
+        setToast(
+          err instanceof Error
+            ? err.message
+            : 'Fotoğraf hazırlanamadı. Lütfen tekrar deneyin.',
+        );
+        return;
+      } finally {
+        setCompressingImage(false);
+      }
+    }
+    if (!payloadUrl || validatePhotoUrl(payloadUrl) !== null) {
+      setToast('Lütfen galeriden geçerli bir fotoğraf seçin.');
       return;
     }
     const cleanCaption = caption.trim().slice(0, 380);
-    const payload = `${SHARED_IMAGE_PREFIX}${trimmedUrl}${cleanCaption ? `\n${cleanCaption}` : ''}`;
-    await sendDirectText(payload);
+    const payload = `${SHARED_IMAGE_PREFIX}${payloadUrl}${cleanCaption ? `\n${cleanCaption}` : ''}`;
+    const sent = await sendDirectText(payload);
+    if (!sent) return;
     setSelectedThumb(null);
     setThumbCaption('');
-    setImageUrlDraft('');
-    setShowImageUrlInput(false);
     setDrawer(null);
   };
 
@@ -1157,7 +1177,7 @@ export function GroupChatView({
       <input
         ref={albumInputRef}
         type="file"
-        accept="image/*,video/*"
+        accept="image/*"
         multiple
         onChange={(e) => {
           handleMediaSelected(e.target.files);
@@ -1512,60 +1532,39 @@ export function GroupChatView({
         </div>
       )}
 
-      {/* Selected Media Preview / HTTPS URL Quick Send Bar */}
-      {drawer === 'plus' && (selectedThumb || showImageUrlInput) && (
+      {/* Selected Media Preview & Send Bar */}
+      {drawer === 'plus' && selectedThumb && (
         <div className="px-3 py-2.5 bg-[#FAFAFC] border-t border-[#F0F0F5] flex items-center gap-2.5 shrink-0">
-          {selectedThumb && (
-            <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-[#E8E8EE] ring-1 ring-[#D8D8E4]">
-              <img
-                src={selectedThumb.url}
-                alt={selectedThumb.name}
-                className="w-full h-full object-cover"
-              />
-            </div>
-          )}
+          <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-[#E8E8EE] ring-1 ring-[#D8D8E4]">
+            <img
+              src={selectedThumb.url}
+              alt={selectedThumb.name}
+              className="w-full h-full object-cover"
+            />
+          </div>
 
-          <div className="flex-1 min-w-0 space-y-1">
-            {showImageUrlInput || selectedThumb?.isLocal ? (
-              <>
-                <input
-                  type="url"
-                  value={imageUrlDraft}
-                  onChange={(e) => setImageUrlDraft(e.target.value)}
-                  placeholder="https:// görsel bağlantısı (cihaz önizlemesi yalnızca sizde)"
-                  className="w-full h-8 px-2.5 text-xs bg-white border border-[#E0E0EA] focus:border-[#7C5CFF] rounded-lg outline-none text-[#1E1B2E] placeholder:text-[#8A889E]"
-                />
-                {selectedThumb?.isLocal && (
-                  <p className="text-[10px] text-[#7B7891] truncate">
-                    Seçilen: {selectedThumb.name} · Herkesle paylaşmak için https:// linki yapıştırın.
-                  </p>
-                )}
-              </>
-            ) : (
-              <input
-                type="text"
-                value={thumbCaption}
-                maxLength={380}
-                onChange={(e) => setThumbCaption(e.target.value)}
-                placeholder="Görsele açıklama ekle (isteğe bağlı)..."
-                className="w-full h-8 px-2.5 text-xs bg-white border border-[#E0E0EA] focus:border-[#7C5CFF] rounded-lg outline-none text-[#1E1B2E] placeholder:text-[#8A889E]"
-              />
-            )}
+          <div className="flex-1 min-w-0">
+            <input
+              type="text"
+              value={thumbCaption}
+              maxLength={380}
+              onChange={(e) => setThumbCaption(e.target.value)}
+              placeholder="Görsele açıklama ekle (isteğe bağlı)..."
+              className="w-full h-8 px-2.5 text-xs bg-white border border-[#E0E0EA] focus:border-[#7C5CFF] rounded-lg outline-none text-[#1E1B2E] placeholder:text-[#8A889E]"
+            />
           </div>
 
           <button
             type="button"
-            disabled={sending || prefs.blocked}
-            onClick={() => {
-              if (showImageUrlInput || selectedThumb?.isLocal) {
-                void handleSendImageUrl(imageUrlDraft, thumbCaption);
-              } else if (selectedThumb) {
-                void handleSendImageUrl(selectedThumb.url, thumbCaption);
-              }
-            }}
+            disabled={sending || compressingImage || prefs.blocked}
+            onClick={() => void handleSendSelectedThumb(selectedThumb, thumbCaption)}
             className="h-8 px-3 rounded-lg bg-[#7C5CFF] hover:bg-[#6A48F5] text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-50"
           >
-            {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Gönder'}
+            {sending || compressingImage ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              'Gönder'
+            )}
           </button>
 
           <button
@@ -1573,7 +1572,6 @@ export function GroupChatView({
             onClick={() => {
               setSelectedThumb(null);
               setThumbCaption('');
-              setShowImageUrlInput(false);
             }}
             aria-label="Kapat"
             className="w-7 h-7 rounded-full hover:bg-[#EAEAEF] flex items-center justify-center text-[#6B6880] shrink-0 cursor-pointer"
@@ -1589,30 +1587,12 @@ export function GroupChatView({
           <button
             type="button"
             onClick={() => albumInputRef.current?.click()}
-            title="Cihazdan fotoğraf/video seç"
-            aria-label="Cihazdan medya seç"
+            title="Galeriden fotoğraf seç"
+            aria-label="Galeriden fotoğraf seç"
             className="w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-lg bg-[#F4F4F6] hover:bg-[#EAEAEF] border border-dashed border-[#D2D2DE] flex flex-col items-center justify-center gap-0.5 text-[#1E1B2E] shrink-0 cursor-pointer transition-colors"
           >
             <ImagePlus className="w-5 h-5" strokeWidth={1.8} />
             <span className="text-[9px] font-semibold text-[#5E5B70]">Ekle</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedThumb(null);
-              setShowImageUrlInput((prev) => !prev);
-            }}
-            title="Görsel bağlantısı gönder"
-            aria-label="Görsel bağlantısı gönder"
-            className={`w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-lg flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer transition-colors ${
-              showImageUrlInput
-                ? 'bg-[#EFECFB] text-[#34237A] ring-2 ring-[#7C5CFF]'
-                : 'bg-[#F4F4F6] hover:bg-[#EAEAEF] text-[#1E1B2E]'
-            }`}
-          >
-            <Link2 className="w-5 h-5" strokeWidth={1.8} />
-            <span className="text-[9px] font-semibold">Link</span>
           </button>
 
           {quickStripThumbs.map((thumb) => {
@@ -1627,7 +1607,6 @@ export function GroupChatView({
                 <button
                   type="button"
                   onClick={() => {
-                    setShowImageUrlInput(false);
                     setSelectedThumb((prev) => (prev?.id === thumb.id ? null : thumb));
                     setThumbCaption('');
                   }}
@@ -1744,7 +1723,6 @@ export function GroupChatView({
               if (drawer === 'plus') {
                 setDrawer(null);
                 setSelectedThumb(null);
-                setShowImageUrlInput(false);
                 inputRef.current?.focus();
               } else {
                 setDrawer('plus');

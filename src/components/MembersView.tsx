@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MapPin, Search } from 'lucide-react';
+import { AlertCircle, Search } from 'lucide-react';
 import { fetchPublicMembers } from '../services/socialService';
 import type { PublicProfile } from '../types';
 import { Avatar } from './Avatar';
@@ -8,14 +8,21 @@ export function MembersView({ currentUserId }: { currentUserId: string }) {
   const [members, setMembers] = useState<PublicProfile[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       setLoading(true);
+      setError(null);
       try {
         const list = await fetchPublicMembers();
         if (active) setMembers(list);
+      } catch {
+        if (active) {
+          setError('Üyeler yüklenirken bir bağlantı sorunu oluştu. Lütfen tekrar deneyin.');
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -24,15 +31,14 @@ export function MembersView({ currentUserId }: { currentUserId: string }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [retryTick]);
 
   const filtered = members.filter((m) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
       m.displayName.toLowerCase().includes(q) ||
-      m.username.toLowerCase().includes(q) ||
-      m.location.toLowerCase().includes(q)
+      m.username.toLowerCase().includes(q)
     );
   });
 
@@ -59,6 +65,18 @@ export function MembersView({ currentUserId }: { currentUserId: string }) {
         <div className="bg-white border border-[#E6E6EE] rounded-2xl p-8 text-center text-[13px] text-[#6B6880]">
           Üyeler yükleniyor...
         </div>
+      ) : error ? (
+        <div className="bg-white border border-red-200 rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-5 h-5 text-red-600 mx-auto" />
+          <p className="text-[13px] text-red-800">{error}</p>
+          <button
+            type="button"
+            onClick={() => setRetryTick((n) => n + 1)}
+            className="h-9 px-4 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-semibold text-red-700 cursor-pointer transition-colors"
+          >
+            Tekrar dene
+          </button>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="bg-white border border-[#E6E6EE] rounded-2xl p-10 text-center text-[13px] text-[#6B6880]">
           Aramanızla eşleşen üye bulunamadı.
@@ -84,12 +102,6 @@ export function MembersView({ currentUserId }: { currentUserId: string }) {
                   <p className="mt-1 text-[13px] text-[#4E4B63] leading-relaxed">{member.bio}</p>
                 )}
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8A889E]">
-                  {member.location && (
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5" />
-                      {member.location}
-                    </span>
-                  )}
                   <span className="tabular-nums">{Math.max(0, member.postsCount)} gönderi</span>
                 </div>
               </div>

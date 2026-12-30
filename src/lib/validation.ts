@@ -10,6 +10,9 @@ export const LIMITS = {
   BIO_MAX: 240,
   LOCATION_MAX: 60,
   PHOTO_URL_MAX: 500,
+  AVATAR_DATA_MAX: 50000,
+  IMAGE_DATA_MAX: 240000,
+  CHAT_MESSAGE_MAX: 200000,
   POST_CONTENT_MIN: 1,
   POST_CONTENT_MAX: 600,
   PASSWORD_MIN: 6,
@@ -20,6 +23,7 @@ export const PATTERNS = {
   USERNAME: /^[a-z0-9_]+$/,
   EMAIL: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
   HTTPS_URL: /^https:\/\/.*/,
+  DATA_IMAGE_URL: /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/,
 } as const;
 
 export function normalizeUsername(raw: string): string {
@@ -68,14 +72,20 @@ export function validateEmail(email: string): string | null {
   return null;
 }
 
-export function validatePhotoUrl(url: string): string | null {
+export function validatePhotoUrl(url: string, maxDataLength: number = LIMITS.IMAGE_DATA_MAX): string | null {
   const trimmed = url.trim();
   if (!trimmed) return null;
+  if (PATTERNS.DATA_IMAGE_URL.test(trimmed)) {
+    if (trimmed.length > maxDataLength) {
+      return 'Fotoğraf boyutu çok büyük. Lütfen başka bir fotoğraf seçin.';
+    }
+    return null;
+  }
   if (trimmed.length > LIMITS.PHOTO_URL_MAX) {
     return `Görsel bağlantısı en fazla ${LIMITS.PHOTO_URL_MAX} karakter olabilir.`;
   }
   if (!PATTERNS.HTTPS_URL.test(trimmed)) {
-    return 'Profil fotoğrafı bağlantısı https:// ile başlamalı.';
+    return 'Lütfen geçerli bir fotoğraf seçin.';
   }
   return null;
 }

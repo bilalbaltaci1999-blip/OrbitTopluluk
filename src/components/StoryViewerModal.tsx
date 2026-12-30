@@ -223,12 +223,12 @@ export function StoryViewerModal({
     const command = muted ? 'mute' : 'unMute';
     win.postMessage(
       JSON.stringify({ event: 'command', func: command, args: '' }),
-      '*',
+      'https://www.youtube.com',
     );
     if (!muted) {
       win.postMessage(
         JSON.stringify({ event: 'command', func: 'playVideo', args: '' }),
-        '*',
+        'https://www.youtube.com',
       );
     }
   }, [muted, isYouTubeAudio]);
@@ -604,7 +604,7 @@ export function StoryViewerModal({
                     func: nextMuted ? 'mute' : 'unMute',
                     args: '',
                   }),
-                  '*',
+                  'https://www.youtube.com',
                 );
                 if (!nextMuted) {
                   win.postMessage(
@@ -613,7 +613,7 @@ export function StoryViewerModal({
                       func: 'playVideo',
                       args: '',
                     }),
-                    '*',
+                    'https://www.youtube.com',
                   );
                 }
               }

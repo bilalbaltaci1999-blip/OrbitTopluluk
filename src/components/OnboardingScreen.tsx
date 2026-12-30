@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { signOut, type User } from 'firebase/auth';
 import {
   Check,
@@ -6,7 +6,6 @@ import {
   Loader2,
   LogOut,
   AlertCircle,
-  MapPin,
   ImagePlus,
   Calendar,
 } from 'lucide-react';
@@ -18,24 +17,13 @@ import {
   validatePhotoUrl,
   validateUsername,
 } from '../lib/validation';
+import { compressAvatarFile } from '../lib/imageUpload';
 import { createAccountProfile, isUsernameAvailable } from '../services/socialService';
 import type { AuthProviderKind, PublicProfile } from '../types';
 import { Avatar } from './Avatar';
+import profileBannerImg from '../assets/images/profile_banner_minimal_1798661966515.jpg';
 
 const PENDING_PROFILE_KEY = 'mecra_pending_onboarding';
-
-const POPULAR_CITIES = [
-  'İstanbul',
-  'Ankara',
-  'İzmir',
-  'Bursa',
-  'Antalya',
-  'Eskişehir',
-  'Konya',
-  'Adana',
-  'Gaziantep',
-  'Trabzon',
-];
 
 interface OnboardingScreenProps {
   user: User;
@@ -81,13 +69,13 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
   const draft = useMemo(() => getInitialDraft(user), [user]);
   const [displayName, setDisplayName] = useState(draft.displayName);
   const [username, setUsername] = useState(draft.username);
-  const [location, setLocation] = useState('');
   const [bio, setBio] = useState('');
 
   const initialPhoto =
     user.photoURL && user.photoURL.startsWith('https://') ? user.photoURL : '';
   const [photoURL, setPhotoURL] = useState(initialPhoto);
-  const [showPhotoInput, setShowPhotoInput] = useState(false);
+  const [processingPhoto, setProcessingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const [checkingUsername, setCheckingUsername] = useState(false);
   const [usernameStatus, setUsernameStatus] = useState<
@@ -136,8 +124,30 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
     [usernameStatus, displayName, username],
   );
 
-  const photoUrlError = photoURL.trim() ? validatePhotoUrl(photoURL) : null;
+  const photoUrlError = photoURL.trim()
+    ? validatePhotoUrl(photoURL, LIMITS.AVATAR_DATA_MAX)
+    : null;
   const previewAvatarUrl = !photoUrlError && photoURL.trim() ? photoURL.trim() : undefined;
+
+  const handleGalleryPick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setProcessingPhoto(true);
+    try {
+      const dataUrl = await compressAvatarFile(file);
+      setPhotoURL(dataUrl);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Fotoğraf yüklenirken bir sorun oluştu.',
+      );
+    } finally {
+      setProcessingPhoto(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -154,7 +164,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
       setError(usernameErr);
       return;
     }
-    const urlErr = validatePhotoUrl(photoURL);
+    const urlErr = validatePhotoUrl(photoURL, LIMITS.AVATAR_DATA_MAX);
     if (urlErr) {
       setError(urlErr);
       return;
@@ -184,7 +194,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
         username: cleanUsername,
         displayName: displayName.trim(),
         bio: bio.trim(),
-        location: location.trim(),
+        location: '',
         photoURL: photoURL.trim(),
       });
 
@@ -258,8 +268,15 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
             )}
 
             <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
-              {/* Avatar + optional photo URL toggle */}
+              {/* Avatar + gallery picker */}
               <div className="flex items-center gap-4 pb-5 border-b border-[#EBEBF2]">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleGalleryPick(e)}
+                  className="hidden"
+                />
                 <Avatar
                   name={displayName || user.email || 'Orbit Sohbet'}
                   src={previewAvatarUrl}
@@ -270,21 +287,23 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <button
                       type="button"
-                      onClick={() => setShowPhotoInput((prev) => !prev)}
-                      className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#34237A] hover:text-[#291A63] transition-colors cursor-pointer"
+                      disabled={processingPhoto}
+                      onClick={() => photoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#34237A] hover:text-[#291A63] transition-colors cursor-pointer disabled:opacity-60"
                     >
-                      <ImagePlus className="w-4 h-4" />
+                      {processingPhoto ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <ImagePlus className="w-4 h-4" />
+                      )}
                       {photoURL.trim()
-                        ? 'Fotoğraf bağlantısını düzenle'
-                        : 'Profil fotoğrafı bağlantısı ekle'}
+                        ? 'Galeriden fotoğraf değiştir'
+                        : 'Galeriden fotoğraf seç'}
                     </button>
                     {photoURL.trim() && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setPhotoURL('');
-                          setShowPhotoInput(false);
-                        }}
+                        onClick={() => setPhotoURL('')}
                         className="text-xs text-[#8A889E] hover:text-red-600 transition-colors cursor-pointer"
                       >
                         Kaldır
@@ -297,72 +316,23 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
                 </div>
               </div>
 
-              {showPhotoInput && (
-                <div>
-                  <label
-                    htmlFor="onboard-photo"
-                    className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5"
-                  >
-                    Fotoğraf URL <span className="font-normal text-[#8A889E]">(https://)</span>
-                  </label>
-                  <input
-                    id="onboard-photo"
-                    type="url"
-                    maxLength={LIMITS.PHOTO_URL_MAX}
-                    value={photoURL}
-                    onChange={(e) => setPhotoURL(e.target.value)}
-                    placeholder="https://ornek.com/fotograf.jpg"
-                    className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
-                  />
-                  {photoUrlError && (
-                    <p className="mt-1.5 text-xs text-red-700">{photoUrlError}</p>
-                  )}
-                </div>
-              )}
-
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="onboard-name"
-                    className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5"
-                  >
-                    Ad Soyad
-                  </label>
-                  <input
-                    id="onboard-name"
-                    type="text"
-                    autoComplete="name"
-                    maxLength={LIMITS.DISPLAY_NAME_MAX}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Selin Kaya"
-                    className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="onboard-location"
-                    className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5"
-                  >
-                    Şehir <span className="font-normal text-[#8A889E]">(opsiyonel)</span>
-                  </label>
-                  <input
-                    id="onboard-location"
-                    type="text"
-                    list="mecra-cities"
-                    maxLength={LIMITS.LOCATION_MAX}
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="İstanbul"
-                    className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
-                  />
-                  <datalist id="mecra-cities">
-                    {POPULAR_CITIES.map((city) => (
-                      <option key={city} value={city} />
-                    ))}
-                  </datalist>
-                </div>
+              <div>
+                <label
+                  htmlFor="onboard-name"
+                  className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5"
+                >
+                  Ad Soyad
+                </label>
+                <input
+                  id="onboard-name"
+                  type="text"
+                  autoComplete="name"
+                  maxLength={LIMITS.DISPLAY_NAME_MAX}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Selin Kaya"
+                  className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
+                />
               </div>
 
               <div>
@@ -482,7 +452,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
               <div className="relative h-28 bg-[#241957] overflow-hidden">
                 {!bannerFailed ? (
                   <img
-                    src="/src/assets/images/profile_banner_minimal_1798661966515.jpg"
+                    src={profileBannerImg}
                     alt="Profil önizleme kapağı"
                     referrerPolicy="no-referrer"
                     onError={() => setBannerFailed(true)}
@@ -516,12 +486,6 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
                 </p>
 
                 <div className="mt-4 pt-4 border-t border-[#EBEBF2] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8A889E]">
-                  {location.trim() && (
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5" />
-                      {location.trim()}
-                    </span>
-                  )}
                   <span className="inline-flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5" />
                     {joinedMonthLabel}

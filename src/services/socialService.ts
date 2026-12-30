@@ -93,7 +93,7 @@ export async function createAccountProfile(params: {
   const safeDisplayName = params.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX);
   const safeBio = params.bio.trim().slice(0, LIMITS.BIO_MAX);
   const safeLocation = params.location.trim().slice(0, LIMITS.LOCATION_MAX);
-  const safePhotoURL = params.photoURL.trim().slice(0, LIMITS.PHOTO_URL_MAX);
+  const safePhotoURL = params.photoURL.trim().slice(0, LIMITS.AVATAR_DATA_MAX);
 
   batch.set(userRef, {
     uid: params.uid,
@@ -134,7 +134,6 @@ export async function updateUserProfile(params: {
   uid: string;
   displayName: string;
   bio: string;
-  location: string;
   photoURL: string;
 }): Promise<void> {
   const path = `profiles/${params.uid}`;
@@ -142,8 +141,7 @@ export async function updateUserProfile(params: {
     await updateDoc(doc(db, 'profiles', params.uid), {
       displayName: params.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX),
       bio: params.bio.trim().slice(0, LIMITS.BIO_MAX),
-      location: params.location.trim().slice(0, LIMITS.LOCATION_MAX),
-      photoURL: params.photoURL.trim().slice(0, LIMITS.PHOTO_URL_MAX),
+      photoURL: params.photoURL.trim().slice(0, LIMITS.AVATAR_DATA_MAX),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -278,14 +276,20 @@ export async function updatePost(params: {
 export async function deletePost(postId: string, authorId: string): Promise<void> {
   const postRef = doc(db, 'posts', postId);
   const profileRef = doc(db, 'profiles', authorId);
-  const batch = writeBatch(db);
-  batch.delete(postRef);
-  batch.update(profileRef, {
-    postsCount: increment(-1),
-    updatedAt: serverTimestamp(),
-  });
 
   try {
+    const profileSnap = await getDoc(profileRef);
+    const currentCount = profileSnap.exists()
+      ? Number((profileSnap.data() as { postsCount?: unknown }).postsCount ?? 0)
+      : 0;
+    const batch = writeBatch(db);
+    batch.delete(postRef);
+    if (currentCount > 0) {
+      batch.update(profileRef, {
+        postsCount: increment(-1),
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `posts/${postId}`);
@@ -444,8 +448,18 @@ export async function sendChatMessage(params: {
   sender: PublicProfile;
   text: string;
 }): Promise<void> {
-  const trimmed = params.text.trim().slice(0, 1000);
+  const isImageMsg = params.text.trimStart().startsWith('[IMG]');
+  const trimmed = params.text
+    .trim()
+    .slice(0, isImageMsg ? LIMITS.CHAT_MESSAGE_MAX : 1000);
   if (!trimmed) return;
+
+  let previewText = trimmed.slice(0, 240);
+  if (isImageMsg) {
+    const newlineIdx = trimmed.indexOf('\n');
+    const caption = newlineIdx === -1 ? '' : trimmed.slice(newlineIdx + 1).trim();
+    previewText = caption ? `Fotoğraf: ${caption}`.slice(0, 240) : '[IMG]';
+  }
 
   const chatRef = doc(db, 'chats', params.chatId);
   const messageRef = doc(collection(db, 'chats', params.chatId, 'messages'));
@@ -457,13 +471,13 @@ export async function sendChatMessage(params: {
     senderId: params.sender.uid,
     senderName: params.sender.displayName.slice(0, LIMITS.DISPLAY_NAME_MAX),
     senderUsername: params.sender.username,
-    senderPhotoURL: params.sender.photoURL.slice(0, LIMITS.PHOTO_URL_MAX),
+    senderPhotoURL: params.sender.photoURL.slice(0, LIMITS.AVATAR_DATA_MAX),
     text: trimmed,
     createdAt: serverTimestamp(),
   });
 
   batch.update(chatRef, {
-    lastMessageText: trimmed.slice(0, 240),
+    lastMessageText: previewText,
     lastMessageSenderId: params.sender.uid,
     updatedAt: serverTimestamp(),
   });
@@ -529,7 +543,7 @@ export async function createStory(params: {
 }): Promise<StoryItem> {
   const storyRef = doc(collection(db, 'stories'));
   const safeText = params.text.trim().slice(0, 280);
-  const safeImageURL = params.imageURL.trim().slice(0, LIMITS.PHOTO_URL_MAX);
+  const safeImageURL = params.imageURL.trim().slice(0, LIMITS.IMAGE_DATA_MAX);
   const safeAudioURL = (params.audioURL ?? '').trim().slice(0, LIMITS.PHOTO_URL_MAX);
   const safeAudioTitle = (params.audioTitle ?? '').trim().slice(0, 80);
 
@@ -539,7 +553,7 @@ export async function createStory(params: {
     authorId: params.profile.uid,
     authorName: params.profile.displayName.slice(0, LIMITS.DISPLAY_NAME_MAX),
     authorUsername: params.profile.username,
-    authorPhotoURL: params.profile.photoURL.slice(0, LIMITS.PHOTO_URL_MAX),
+    authorPhotoURL: params.profile.photoURL.slice(0, LIMITS.AVATAR_DATA_MAX),
     text: safeText,
     theme: params.theme,
     imageURL: safeImageURL,
@@ -631,7 +645,7 @@ export async function createStoryHighlight(params: {
     authorId: params.authorId,
     title: safeTitle,
     coverTheme: params.story.theme,
-    coverImageURL: params.story.imageURL.slice(0, LIMITS.PHOTO_URL_MAX),
+    coverImageURL: params.story.imageURL.slice(0, LIMITS.IMAGE_DATA_MAX),
     coverText: params.story.text.slice(0, 120),
     storyIds: [params.story.id],
     visibility: 'public',

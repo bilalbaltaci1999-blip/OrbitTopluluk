@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertCircle,
   Camera,
@@ -6,15 +6,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  ImagePlus,
   Loader2,
   Trash2,
 } from 'lucide-react';
 import type { PublicProfile } from '../types';
 import { LIMITS, validateDisplayName, validatePhotoUrl } from '../lib/validation';
+import { compressAvatarFile } from '../lib/imageUpload';
 import { updateUserProfile } from '../services/socialService';
 import { Avatar } from './Avatar';
 
-type EditableField = null | 'name' | 'username' | 'bio' | 'location' | 'photo';
+type EditableField = null | 'name' | 'username' | 'bio' | 'photo';
 
 interface EditProfileViewProps {
   profile: PublicProfile;
@@ -32,10 +34,12 @@ export function EditProfileView({
 }: EditProfileViewProps) {
   const [activeField, setActiveField] = useState<EditableField>(null);
   const [draft, setDraft] = useState('');
+  const [processingPhoto, setProcessingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const profileHost =
     typeof window !== 'undefined' && window.location.host
@@ -58,7 +62,6 @@ export function EditProfileView({
     if (field === 'name') setDraft(profile.displayName);
     else if (field === 'username') setDraft(profile.username);
     else if (field === 'bio') setDraft(profile.bio);
-    else if (field === 'location') setDraft(profile.location);
     else if (field === 'photo') setDraft(profile.photoURL);
     setActiveField(field);
   };
@@ -77,12 +80,10 @@ export function EditProfileView({
   const savePatch = async (patch: {
     displayName?: string;
     bio?: string;
-    location?: string;
     photoURL?: string;
   }) => {
     const nextDisplayName = (patch.displayName ?? profile.displayName).trim();
     const nextBio = (patch.bio ?? profile.bio).trim();
-    const nextLocation = (patch.location ?? profile.location).trim();
     const nextPhotoURL = (patch.photoURL ?? profile.photoURL).trim();
 
     const nameErr = validateDisplayName(nextDisplayName);
@@ -90,7 +91,7 @@ export function EditProfileView({
       setError(nameErr);
       return;
     }
-    const urlErr = validatePhotoUrl(nextPhotoURL);
+    const urlErr = validatePhotoUrl(nextPhotoURL, LIMITS.AVATAR_DATA_MAX);
     if (urlErr) {
       setError(urlErr);
       return;
@@ -103,14 +104,12 @@ export function EditProfileView({
         uid: profile.uid,
         displayName: nextDisplayName,
         bio: nextBio,
-        location: nextLocation,
         photoURL: nextPhotoURL,
       });
       onProfileUpdated({
         ...profile,
         displayName: nextDisplayName,
         bio: nextBio,
-        location: nextLocation,
         photoURL: nextPhotoURL,
       });
       setActiveField(null);
@@ -128,10 +127,31 @@ export function EditProfileView({
       await savePatch({ displayName: draft });
     } else if (activeField === 'bio') {
       await savePatch({ bio: draft });
-    } else if (activeField === 'location') {
-      await savePatch({ location: draft });
     } else if (activeField === 'photo') {
       await savePatch({ photoURL: draft });
+    }
+  };
+
+  const handleGalleryPhotoPick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setProcessingPhoto(true);
+    try {
+      const dataUrl = await compressAvatarFile(file);
+      setDraft(dataUrl);
+      if (activeField !== 'photo') {
+        await savePatch({ photoURL: dataUrl });
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Fotoğraf yüklenirken bir sorun oluştu.',
+      );
+    } finally {
+      setProcessingPhoto(false);
     }
   };
 
@@ -144,7 +164,6 @@ export function EditProfileView({
       name: { title: 'Ad' },
       username: { title: 'Kullanıcı adı', readOnly: true },
       bio: { title: 'Profil' },
-      location: { title: 'Konum' },
       photo: { title: 'Fotoğrafı Değiştir' },
     };
     const meta = fieldMeta[activeField];
@@ -152,7 +171,6 @@ export function EditProfileView({
     const isUnchanged =
       (activeField === 'name' && draft.trim() === profile.displayName) ||
       (activeField === 'bio' && draft.trim() === profile.bio) ||
-      (activeField === 'location' && draft.trim() === profile.location) ||
       (activeField === 'photo' && draft.trim() === profile.photoURL);
 
     return (
@@ -289,63 +307,56 @@ export function EditProfileView({
               </div>
             )}
 
-            {activeField === 'location' && (
-              <div className="bg-white rounded-2xl px-4 py-3.5">
-                <label
-                  htmlFor="ep-location"
-                  className="block text-xs font-medium text-[#8A889E] mb-1.5"
-                >
-                  Konum
-                </label>
-                <input
-                  id="ep-location"
-                  type="text"
-                  value={draft}
-                  maxLength={LIMITS.LOCATION_MAX}
-                  onChange={(e) => setDraft(e.target.value)}
-                  autoFocus
-                  placeholder="Örn. İstanbul"
-                  className="w-full text-[15px] text-[#1E1B2E] placeholder:text-[#A8A6B8] outline-none bg-transparent"
-                />
-                <div className="mt-2 pt-2 border-t border-[#F2F2F6] flex justify-end text-xs text-[#8A889E] tabular-nums">
-                  {draft.length}/{LIMITS.LOCATION_MAX}
-                </div>
-              </div>
-            )}
-
             {activeField === 'photo' && (
               <div className="space-y-4">
-                <div className="flex flex-col items-center py-4">
-                  <Avatar
-                    name={profile.displayName}
-                    src={validatePhotoUrl(draft) === null ? draft.trim() : profile.photoURL}
-                    size="xl"
-                  />
-                </div>
-
-                <div className="bg-white rounded-2xl px-4 py-3.5">
-                  <label
-                    htmlFor="ep-photo"
-                    className="block text-xs font-medium text-[#8A889E] mb-1.5"
-                  >
-                    Profil fotoğrafı bağlantısı (https:// ile)
-                  </label>
-                  <input
-                    id="ep-photo"
-                    type="url"
-                    value={draft}
-                    maxLength={LIMITS.PHOTO_URL_MAX}
-                    onChange={(e) => setDraft(e.target.value)}
-                    autoFocus
-                    placeholder="https://..."
-                    className="w-full text-[14px] text-[#1E1B2E] placeholder:text-[#A8A6B8] outline-none bg-transparent"
-                  />
-                </div>
-
-                {profile.photoURL && (
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleGalleryPhotoPick(e)}
+                  className="hidden"
+                />
+                <div className="flex flex-col items-center py-4 gap-2">
                   <button
                     type="button"
-                    disabled={saving}
+                    disabled={processingPhoto || saving}
+                    onClick={() => photoInputRef.current?.click()}
+                    aria-label="Galeriden fotoğraf seç"
+                    className="relative rounded-full overflow-hidden cursor-pointer group focus:outline-none focus:ring-2 focus:ring-[#0E9FA5] focus:ring-offset-2 disabled:opacity-60"
+                  >
+                    <Avatar
+                      name={profile.displayName}
+                      src={draft}
+                      size="xl"
+                    />
+                    <span className="absolute inset-0 bg-black/30 group-hover:bg-black/40 transition-colors flex items-center justify-center">
+                      {processingPhoto ? (
+                        <Loader2 className="w-7 h-7 text-white animate-spin" />
+                      ) : (
+                        <Camera className="w-7 h-7 text-white drop-shadow" strokeWidth={2} />
+                      )}
+                    </span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={processingPhoto || saving}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="w-full bg-white hover:bg-[#FAFAFC] rounded-2xl px-4 py-3.5 text-sm font-semibold text-[#0E9FA5] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {processingPhoto ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ImagePlus className="w-4 h-4" />
+                  )}
+                  Galeriden fotoğraf seç
+                </button>
+
+                {(profile.photoURL || draft) && (
+                  <button
+                    type="button"
+                    disabled={saving || processingPhoto}
                     onClick={() => void savePatch({ photoURL: '' })}
                     className="w-full bg-white hover:bg-red-50/70 rounded-2xl px-4 py-3.5 text-sm font-medium text-red-600 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
@@ -376,7 +387,7 @@ export function EditProfileView({
 
       <div className="max-w-[780px] w-full mx-auto flex flex-col flex-1 pb-10">
         {/* Top Bar */}
-        <div className="sticky top-0 z-10 h-14 px-2 sm:px-3 bg-[#F7F7FA]/95 backdrop-blur-xs flex items-center justify-center relative shrink-0">
+        <div className="sticky top-0 z-10 h-14 px-2 sm:px-3 bg-[#F7F7FA]/95 backdrop-blur-xs flex items-center justify-center shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -485,30 +496,6 @@ export function EditProfileView({
               {profile.bio || BIO_PLACEHOLDER}
             </span>
             <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0 mt-1" />
-          </button>
-        </div>
-
-        {/* Section: Diğer */}
-        <h2 className="px-4 sm:px-6 pt-5 pb-2 text-[13px] font-medium text-[#8A889E]">
-          Diğer
-        </h2>
-        <div className="mx-2.5 sm:mx-4 bg-white rounded-2xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => openField('location')}
-            className="w-full px-4 sm:px-5 py-4 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
-          >
-            <span className="w-24 sm:w-28 shrink-0 text-[14px] text-[#8A889E]">
-              Konum
-            </span>
-            <span
-              className={`flex-1 min-w-0 text-[14.5px] truncate ${
-                profile.location ? 'text-[#1E1B2E]' : 'text-[#A09EAF]'
-              }`}
-            >
-              {profile.location || 'Şehir veya konum ekleyin'}
-            </span>
-            <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0" />
           </button>
         </div>
       </div>

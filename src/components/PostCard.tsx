@@ -44,13 +44,17 @@ export function PostCard({
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const isOwner = post.authorId === currentUserId;
 
   const handleLike = async () => {
     if (liking) return;
+    setActionError(null);
     setLiking(true);
     try {
       await onToggleLike(post);
+    } catch {
+      setActionError('Beğeni işlemi tamamlanamadı. Lütfen tekrar deneyin.');
     } finally {
       setLiking(false);
     }
@@ -77,12 +81,15 @@ export function PostCard({
 
   const handleConfirmDelete = async () => {
     if (deleting) return;
+    setActionError(null);
     setDeleting(true);
     try {
       await onDelete(post);
+      setConfirmDelete(false);
+    } catch {
+      setActionError('Gönderi silinemedi. Lütfen tekrar deneyin.');
     } finally {
       setDeleting(false);
-      setConfirmDelete(false);
     }
   };
 
@@ -178,6 +185,11 @@ export function PostCard({
                   <span className="tabular-nums text-xs">{post.likesCount}</span>
                 </button>
               </div>
+              {actionError && (
+                <p role="alert" className="mt-2 text-xs text-red-700">
+                  {actionError}
+                </p>
+              )}
             </>
           ) : (
             <form onSubmit={(e) => void handleSaveEdit(e)} className="mt-3 space-y-3">

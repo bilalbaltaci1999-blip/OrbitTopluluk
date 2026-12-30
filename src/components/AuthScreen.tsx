@@ -17,6 +17,7 @@ import {
   validateEmail,
   validateUsername,
 } from '../lib/validation';
+import authHeroImg from '../assets/images/auth_hero_community_1798661966442.jpg';
 
 type AuthMode = 'login' | 'register' | 'reset';
 type IntroPhase = 'show' | 'exit' | 'done';
@@ -134,11 +135,15 @@ export function AuthScreen() {
 
     setSubmitting(true);
     try {
-      localStorage.setItem(
-        PENDING_PROFILE_KEY,
-        JSON.stringify({ displayName: displayName.trim(), username: cleanUsername }),
-      );
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      try {
+        localStorage.setItem(
+          PENDING_PROFILE_KEY,
+          JSON.stringify({ displayName: displayName.trim(), username: cleanUsername }),
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
       await updateProfile(cred.user, { displayName: displayName.trim() });
       await sendEmailVerification(cred.user);
     } catch (err) {
@@ -180,7 +185,7 @@ export function AuthScreen() {
   const isBusy = submitting || googleLoading;
 
   return (
-    <div className="relative min-h-screen w-full grid lg:grid-cols-2 items-stretch bg-[#F5F5F9] overflow-hidden">
+    <div className="relative min-h-screen w-full grid lg:grid-cols-2 items-stretch bg-[#F5F5F9] overflow-x-hidden">
       {/* Animated Opening Splash Curtain */}
       {introPhase !== 'done' && (
         <div
@@ -212,7 +217,7 @@ export function AuthScreen() {
       <div className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[#1B1345]">
         {!heroFailed ? (
           <img
-            src="/src/assets/images/auth_hero_community_1798661966442.jpg"
+            src={authHeroImg}
             alt="Topluluk üyeleri bir arada sohbet ediyor"
             referrerPolicy="no-referrer"
             onError={() => setHeroFailed(true)}
@@ -257,7 +262,7 @@ export function AuthScreen() {
       </div>
 
       {/* Right clean centered auth card with subtle ambient glow */}
-      <div className="relative flex items-center justify-center min-h-screen px-5 py-10 sm:px-10 overflow-hidden">
+      <div className="relative flex items-center justify-center min-h-screen px-5 py-10 sm:px-10 overflow-x-hidden">
         <div
           aria-hidden="true"
           className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-[#34237A]/[0.07] blur-[80px] pointer-events-none anim-ambient-drift"

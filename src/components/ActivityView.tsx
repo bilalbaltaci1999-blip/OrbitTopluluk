@@ -6,7 +6,6 @@ import {
   Heart,
   Inbox,
   Loader2,
-  MapPin,
   MessageSquare,
   MessageSquarePlus,
   Pin,
@@ -183,11 +182,11 @@ export function ActivityView({
   }, [loadAll]);
 
   useEffect(() => {
-    onChatOpenChange?.(Boolean(selectedChat));
+    onChatOpenChange?.(Boolean(selectedChat || creatingGroup));
     return () => {
       onChatOpenChange?.(false);
     };
-  }, [selectedChat, onChatOpenChange]);
+  }, [selectedChat, creatingGroup, onChatOpenChange]);
 
   const likedPosts = useMemo(
     () => myPosts.filter((p) => p.likesCount > 0),
@@ -253,7 +252,6 @@ export function ActivityView({
       (m) =>
         m.displayName.toLowerCase().includes(normalizedQuery) ||
         m.username.toLowerCase().includes(normalizedQuery) ||
-        m.location.toLowerCase().includes(normalizedQuery) ||
         m.bio.toLowerCase().includes(normalizedQuery),
     );
   }, [members, normalizedQuery]);
@@ -460,15 +458,9 @@ export function ActivityView({
           </span>
         </div>
         <p className="text-[13px] text-[#6B6880] truncate mt-0.5">
-          {member.bio || member.location || 'Orbit Sohbet üyesi'}
+          {member.bio || 'Orbit Sohbet üyesi'}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[#8A889E]">
-          {member.location && (
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="w-3 h-3" />
-              {member.location}
-            </span>
-          )}
           <span className="tabular-nums">{Math.max(0, member.postsCount)} gönderi</span>
         </div>
       </div>
@@ -571,7 +563,7 @@ export function ActivityView({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Grup, üye, şehir veya paylaşım ara..."
+              placeholder="Grup, üye veya paylaşım ara..."
               autoFocus
               className="w-full h-10 pl-10 pr-9 text-sm bg-white border border-[#E0E0EA] focus:border-[#34237A] focus:ring-2 focus:ring-[#34237A]/15 rounded-xl outline-none transition-colors"
             />
@@ -1025,12 +1017,6 @@ export function ActivityView({
             )}
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#6B6880] pb-5 border-b border-[#F0F0F5]">
-              {selectedMember.location && (
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5" />
-                  {selectedMember.location}
-                </span>
-              )}
               <span className="inline-flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5" />
                 {formatJoinedDate(selectedMember)}

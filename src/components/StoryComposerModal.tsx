@@ -17,6 +17,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { createStory, deleteStory } from '../services/socialService';
+import { compressStoryImageFile } from '../lib/imageUpload';
 import { validatePhotoUrl } from '../lib/validation';
 import { parseStoryAudioURL, validateStoryAudioInput } from '../lib/storyAudio';
 import { getStoryThemeClass, STORY_THEMES } from '../lib/storyThemes';
@@ -31,6 +32,7 @@ interface LocalMediaItem {
   name: string;
   kind: 'photo' | 'video';
   favorite: boolean;
+  file: File;
 }
 
 interface StoryComposerModalProps {
@@ -81,7 +83,7 @@ export function StoryComposerModal({
   const [text, setText] = useState('');
   const [theme, setTheme] = useState<StoryTheme>('indigo');
   const [imageURL, setImageURL] = useState('');
-  const [showUrlField, setShowUrlField] = useState(false);
+  const [processingImage, setProcessingImage] = useState(false);
   const [audioURL, setAudioURL] = useState('');
   const [audioTitle, setAudioTitle] = useState('');
   const [showAudioField, setShowAudioField] = useState(false);
@@ -93,6 +95,7 @@ export function StoryComposerModal({
   const [notice, setNotice] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const storyImageInputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
@@ -119,10 +122,34 @@ export function StoryComposerModal({
         name: file.name,
         kind: file.type.startsWith('video/') ? 'video' : 'photo',
         favorite: false,
+        file,
       };
     });
     setMediaItems((prev) => [...added, ...prev]);
     setNotice(null);
+  };
+
+  const applyGalleryFileToStory = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setError('Hikâye paylaşımı için galeriden bir fotoğraf seçin.');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setProcessingImage(true);
+    try {
+      const dataUrl = await compressStoryImageFile(file);
+      setImageURL(dataUrl);
+      setView('text');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Fotoğraf hazırlanamadı. Lütfen tekrar deneyin.',
+      );
+    } finally {
+      setProcessingImage(false);
+    }
   };
 
   const toggleFavorite = (id: string) => {
@@ -166,7 +193,7 @@ export function StoryComposerModal({
       id: editingDraftId || `draft_${Date.now()}`,
       text: trimmedText.slice(0, 280),
       theme,
-      imageURL: trimmedUrl.slice(0, 500),
+      imageURL: trimmedUrl,
       audioURL: trimmedAudioUrl.slice(0, 500),
       audioTitle: audioTitle.trim().slice(0, 80),
       savedAt: Date.now(),
@@ -193,7 +220,7 @@ export function StoryComposerModal({
     const trimmedText = text.trim();
     const trimmedUrl = imageURL.trim();
     if (!trimmedText && !trimmedUrl) {
-      setError('Hikâyeni paylaşmak için bir metin yaz veya görsel bağlantısı (https://) ekle.');
+      setError('Hikâyeni paylaşmak için bir metin yaz veya galeriden fotoğraf ekle.');
       return;
     }
     if (trimmedUrl) {
@@ -255,7 +282,6 @@ export function StoryComposerModal({
       setText(draft.text);
       setTheme(draft.theme);
       setImageURL(draft.imageURL);
-      setShowUrlField(Boolean(draft.imageURL));
       setAudioURL(draft.audioURL ?? '');
       setAudioTitle(draft.audioTitle ?? '');
       setShowAudioField(Boolean(draft.audioURL));
@@ -264,7 +290,6 @@ export function StoryComposerModal({
       setText('');
       setTheme('indigo');
       setImageURL('');
-      setShowUrlField(false);
       setAudioURL('');
       setAudioTitle('');
       setShowAudioField(false);
@@ -295,11 +320,22 @@ export function StoryComposerModal({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,video/*"
+        accept="image/*"
         multiple
         onChange={(e) => {
           handleFilesSelected(e.target.files);
           e.target.value = '';
+        }}
+        className="hidden"
+      />
+      <input
+        ref={storyImageInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          e.target.value = '';
+          if (picked) void applyGalleryFileToStory(picked);
         }}
         className="hidden"
       />
@@ -464,11 +500,7 @@ export function StoryComposerModal({
                       if (multiSelect) {
                         toggleSelectMedia(item.id);
                       } else {
-                        setView('text');
-                        setShowUrlField(true);
-                        setNotice(
-                          'Seçilen cihaz medyası önizlemede hazırdır; diğer üyelerin görmesi için https:// bağlantısı veya Metin hikâyesi paylaşabilirsiniz.',
-                        );
+                        void applyGalleryFileToStory(item.file);
                       }
                     }}
                     className="relative aspect-[3/4] bg-[#181622] overflow-hidden cursor-pointer group"
@@ -548,8 +580,13 @@ export function StoryComposerModal({
               <div className="p-3.5 bg-[#12101C] border-t border-white/10 shrink-0">
                 <button
                   type="button"
-                  onClick={() => resetToTextComposer()}
-                  className="w-full h-11 rounded-full bg-[#34237A] hover:bg-[#432E96] text-white text-sm font-semibold cursor-pointer transition-colors"
+                  disabled={processingImage}
+                  onClick={() => {
+                    const first = mediaItems.find((i) => selectedMediaIds.includes(i.id));
+                    if (first) void applyGalleryFileToStory(first.file);
+                    else resetToTextComposer();
+                  }}
+                  className="w-full h-11 rounded-full bg-[#34237A] hover:bg-[#432E96] text-white text-sm font-semibold cursor-pointer transition-colors disabled:opacity-60"
                 >
                   Devam et ({selectedMediaIds.length} seçildi)
                 </button>
@@ -646,16 +683,31 @@ export function StoryComposerModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowUrlField((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
-                    validPreviewUrl || showUrlField
+                  disabled={processingImage}
+                  onClick={() => storyImageInputRef.current?.click()}
+                  className={`inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors disabled:opacity-60 ${
+                    validPreviewUrl
                       ? 'text-[#E56B2E]'
                       : 'text-white/80 hover:text-white'
                   }`}
                 >
-                  <ImagePlus className="w-4 h-4" />
-                  Görsel URL
+                  {processingImage ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ImagePlus className="w-4 h-4" />
+                  )}
+                  {validPreviewUrl ? 'Fotoğrafı değiştir' : 'Galeriden seç'}
                 </button>
+                {validPreviewUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setImageURL('')}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-white/60 hover:text-red-300 cursor-pointer transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Kaldır
+                  </button>
+                )}
               </div>
             </div>
 
@@ -688,17 +740,6 @@ export function StoryComposerModal({
                   Örn: youtube.com/watch?v=..., open.spotify.com/track/..., tiktok.com/@.../video/...
                 </p>
               </div>
-            )}
-
-            {showUrlField && (
-              <input
-                type="url"
-                value={imageURL}
-                maxLength={500}
-                onChange={(e) => setImageURL(e.target.value)}
-                placeholder="https://ornek.com/gorsel.jpg"
-                className="w-full h-11 px-3.5 rounded-xl bg-[#1D1B27] border border-white/15 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/45"
-              />
             )}
 
             {/* Save Draft + Publish Actions */}

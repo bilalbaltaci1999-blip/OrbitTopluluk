@@ -9,7 +9,6 @@ import {
   Layers,
   Lock,
   LogOut,
-  MapPin,
   Menu,
   Pencil,
   Plus,
@@ -20,6 +19,7 @@ import {
   X,
   Loader2,
   LayoutGrid,
+  AlertCircle,
 } from 'lucide-react';
 import type {
   PostCategory,
@@ -46,6 +46,7 @@ import { EditProfileView } from './EditProfileView';
 import { PostCard } from './PostCard';
 import { StoryComposerModal } from './StoryComposerModal';
 import { StoryViewerModal } from './StoryViewerModal';
+import profileBannerImg from '../assets/images/profile_banner_minimal_1798661966515.jpg';
 
 type ProfileTab = 'posts' | 'private' | 'stories' | 'saved' | 'likes';
 
@@ -119,6 +120,8 @@ export function ProfileView({
   const [drafts, setDrafts] = useState<StoryDraft[]>(() => loadStoryDrafts(profile.uid));
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [loadingPosts, setLoadingPosts] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [loadTick, setLoadTick] = useState(0);
   const [deletingHighlightId, setDeletingHighlightId] = useState<string | null>(null);
 
   // Story modals
@@ -135,6 +138,7 @@ export function ProfileView({
     let active = true;
     const load = async () => {
       setLoadingPosts(true);
+      setProfileError(null);
       try {
         const [list, highlightList, storyList, memberList] = await Promise.all([
           fetchUserPosts(profile.uid),
@@ -152,6 +156,10 @@ export function ProfileView({
           profile.uid,
         );
         if (active) setLikedIds(liked);
+      } catch {
+        if (active) {
+          setProfileError('Profil içerikleri yüklenirken bir bağlantı sorunu oluştu.');
+        }
       } finally {
         if (active) setLoadingPosts(false);
       }
@@ -160,7 +168,7 @@ export function ProfileView({
     return () => {
       active = false;
     };
-  }, [profile.uid]);
+  }, [profile.uid, loadTick]);
 
   const totalLikes = useMemo(
     () => posts.reduce((sum, p) => sum + Math.max(0, p.likesCount), 0),
@@ -188,10 +196,13 @@ export function ProfileView({
 
   const handleDeleteHighlight = async (highlightId: string) => {
     if (deletingHighlightId) return;
+    setProfileError(null);
     setDeletingHighlightId(highlightId);
     try {
       await deleteStoryHighlight(highlightId);
       setHighlights((prev) => prev.filter((item) => item.id !== highlightId));
+    } catch {
+      setProfileError('Öne çıkan silinemedi. Lütfen tekrar deneyin.');
     } finally {
       setDeletingHighlightId(null);
     }
@@ -287,7 +298,7 @@ export function ProfileView({
         <div className="relative h-40 sm:h-48 w-full overflow-hidden bg-[#241957]">
           {!bannerFailed ? (
             <img
-              src="/src/assets/images/profile_banner_minimal_1798661966515.jpg"
+              src={profileBannerImg}
               alt="Profil kapak görseli"
               referrerPolicy="no-referrer"
               onError={() => setBannerFailed(true)}
@@ -577,6 +588,21 @@ export function ProfileView({
 
       {/* 3-Column Tab Content Grid */}
       <div className="flex-1 bg-white">
+        {profileError && (
+          <div className="mx-4 mt-3 flex items-center justify-between gap-2 p-3 rounded-xl bg-red-50 border border-red-200/80 text-red-800 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+              <span className="truncate">{profileError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLoadTick((n) => n + 1)}
+              className="font-semibold text-red-700 hover:underline shrink-0 cursor-pointer"
+            >
+              Tekrar dene
+            </button>
+          </div>
+        )}
         {loadingPosts ? (
           <div className="py-12 text-center text-xs text-[#8A889E] flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -930,11 +956,6 @@ export function ProfileView({
               Hikâyeye ekle
             </button>
             <div className="px-2.5 py-2 text-xs text-[#7B7891] space-y-1 border-t border-[#F0F0F5] mt-1 pt-3">
-              {profile.location && (
-                <p className="inline-flex items-center gap-1.5 mr-3">
-                  <MapPin className="w-3.5 h-3.5" /> {profile.location}
-                </p>
-              )}
               <p className="inline-flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5" /> {joinedLabel}
               </p>

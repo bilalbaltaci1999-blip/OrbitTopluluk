@@ -36,6 +36,22 @@ service cloud.firestore {
       return url is string && url.size() <= 500 && (url == '' || url.matches('^https://.*'));
     }
 
+    function isValidOptionalAvatar(url) {
+      return url is string && (
+        url == '' ||
+        (url.size() <= 500 && url.matches('^https://.*')) ||
+        (url.size() <= 50000 && url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
+    function isValidOptionalImage(url) {
+      return url is string && (
+        url == '' ||
+        (url.size() <= 500 && url.matches('^https://.*')) ||
+        (url.size() <= 240000 && url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
     // Validation Blueprints (verbatim synchronized with firebase-blueprint.json)
     function isValidPrivateUser(data) {
       return data.keys().hasAll(['uid', 'email', 'authProvider', 'createdAt', 'updatedAt']) &&
@@ -55,7 +71,7 @@ service cloud.firestore {
         data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
         data.bio is string && data.bio.size() <= 240 &&
         data.location is string && data.location.size() <= 60 &&
-        isValidOptionalUrl(data.photoURL) &&
+        isValidOptionalAvatar(data.photoURL) &&
         data.visibility == 'public' &&
         data.postsCount is int && data.postsCount >= 0 &&
         data.createdAt is timestamp &&
@@ -76,7 +92,7 @@ service cloud.firestore {
         isValidId(data.authorId) &&
         data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 60 &&
         isValidUsername(data.authorUsername) &&
-        isValidOptionalUrl(data.authorPhotoURL) &&
+        isValidOptionalAvatar(data.authorPhotoURL) &&
         data.content is string && data.content.size() >= 1 && data.content.size() <= 600 &&
         data.category in ['Genel', 'Tasarım', 'Teknoloji', 'Fotoğraf', 'Günlük'] &&
         data.visibility == 'public' &&
@@ -114,8 +130,8 @@ service cloud.firestore {
         isValidId(data.senderId) &&
         data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 60 &&
         isValidUsername(data.senderUsername) &&
-        isValidOptionalUrl(data.senderPhotoURL) &&
-        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        isValidOptionalAvatar(data.senderPhotoURL) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 200000 &&
         data.createdAt is timestamp;
     }
 
@@ -126,10 +142,10 @@ service cloud.firestore {
         isValidId(data.authorId) &&
         data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 60 &&
         isValidUsername(data.authorUsername) &&
-        isValidOptionalUrl(data.authorPhotoURL) &&
+        isValidOptionalAvatar(data.authorPhotoURL) &&
         data.text is string && data.text.size() <= 280 &&
         data.theme in ['indigo', 'sunset', 'midnight', 'emerald', 'rose'] &&
-        isValidOptionalUrl(data.imageURL) &&
+        isValidOptionalImage(data.imageURL) &&
         (!('audioURL' in data) || isValidOptionalUrl(data.audioURL)) &&
         (!('audioTitle' in data) || (data.audioTitle is string && data.audioTitle.size() <= 80)) &&
         (!('allowedViewerIds' in data) || (data.allowedViewerIds is list && data.allowedViewerIds.size() <= 50)) &&
@@ -145,7 +161,7 @@ service cloud.firestore {
         isValidId(data.authorId) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 30 &&
         data.coverTheme in ['indigo', 'sunset', 'midnight', 'emerald', 'rose'] &&
-        isValidOptionalUrl(data.coverImageURL) &&
+        isValidOptionalImage(data.coverImageURL) &&
         data.coverText is string && data.coverText.size() <= 120 &&
         data.storyIds is list && data.storyIds.size() >= 1 && data.storyIds.size() <= 50 &&
         data.visibility == 'public' &&

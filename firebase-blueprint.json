@@ -77,8 +77,8 @@
         "photoURL": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 500,
-          "description": "Optional avatar image URL."
+          "maxLength": 50000,
+          "description": "Optional avatar image URL or compressed JPEG/PNG/WebP data URL."
         },
         "visibility": {
           "type": "string",
@@ -157,8 +157,8 @@
         "authorPhotoURL": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 500,
-          "description": "Denormalized avatar URL of the author."
+          "maxLength": 50000,
+          "description": "Denormalized avatar image URL or data URL of the author."
         },
         "content": {
           "type": "string",
@@ -319,14 +319,14 @@
         "senderPhotoURL": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 500,
-          "description": "Denormalized sender avatar URL."
+          "maxLength": 50000,
+          "description": "Denormalized sender avatar image URL or data URL."
         },
         "text": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 1000,
-          "description": "Message text content."
+          "maxLength": 200000,
+          "description": "Message text content or [IMG] gallery image message payload."
         },
         "createdAt": {
           "type": "string",
@@ -371,8 +371,8 @@
         "authorPhotoURL": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 500,
-          "description": "Denormalized author avatar URL."
+          "maxLength": 50000,
+          "description": "Denormalized author avatar image URL or data URL."
         },
         "text": {
           "type": "string",
@@ -388,8 +388,8 @@
         "imageURL": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 500,
-          "description": "Optional external HTTPS image URL."
+          "maxLength": 240000,
+          "description": "Optional gallery image data URL or legacy HTTPS image URL."
         },
         "audioURL": {
           "type": "string",
@@ -455,8 +455,8 @@
         "coverImageURL": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 500,
-          "description": "Optional cover image HTTPS URL."
+          "maxLength": 240000,
+          "description": "Optional cover image data URL or legacy HTTPS URL."
         },
         "coverText": {
           "type": "string",
