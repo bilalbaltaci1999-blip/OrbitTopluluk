@@ -93,7 +93,10 @@ export async function createAccountProfile(params: {
   const safeDisplayName = params.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX);
   const safeBio = params.bio.trim().slice(0, LIMITS.BIO_MAX);
   const safeLocation = params.location.trim().slice(0, LIMITS.LOCATION_MAX);
-  const safePhotoURL = params.photoURL.trim().slice(0, LIMITS.AVATAR_DATA_MAX);
+  const safePhotoURL = params.photoURL.trim();
+  if (safePhotoURL.length > LIMITS.AVATAR_DATA_MAX) {
+    throw new Error('invalid-argument: Fotoğraf boyutu çok büyük.');
+  }
 
   batch.set(userRef, {
     uid: params.uid,
@@ -132,20 +135,42 @@ export async function createAccountProfile(params: {
 
 export async function updateUserProfile(params: {
   uid: string;
-  displayName: string;
-  bio: string;
-  photoURL: string;
+  displayName?: string;
+  bio?: string;
+  photoURL?: string;
 }): Promise<void> {
   const path = `profiles/${params.uid}`;
-  try {
-    await updateDoc(doc(db, 'profiles', params.uid), {
-      displayName: params.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX),
-      bio: params.bio.trim().slice(0, LIMITS.BIO_MAX),
-      photoURL: params.photoURL.trim().slice(0, LIMITS.AVATAR_DATA_MAX),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if (params.displayName !== undefined) {
+    payload.displayName = params.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX);
+  }
+  if (params.bio !== undefined) {
+    payload.bio = params.bio.trim().slice(0, LIMITS.BIO_MAX);
+  }
+  if (params.photoURL !== undefined) {
+    const trimmedPhoto = params.photoURL.trim();
+    if (trimmedPhoto.length > LIMITS.AVATAR_DATA_MAX) {
+      throw new Error('invalid-argument: Fotoğraf boyutu çok büyük.');
+    }
+    payload.photoURL = trimmedPhoto;
+  }
+
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await updateDoc(doc(db, 'profiles', params.uid), payload);
+      return;
+    } catch (error) {
+      if (isTransientOfflineError(error) && attempt < maxAttempts) {
+        await reconnectFirestore();
+        await new Promise((resolve) => window.setTimeout(resolve, 400));
+        continue;
+      }
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
   }
 }
 

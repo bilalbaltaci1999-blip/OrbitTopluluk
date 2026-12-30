@@ -56,6 +56,7 @@ import {
   type ChatPrefs,
 } from '../lib/chatPrefs';
 import { compressChatImageFile } from '../lib/imageUpload';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import { validatePhotoUrl } from '../lib/validation';
 import type { ChatMessage, GroupChat, PostItem, PublicProfile, StoryItem } from '../types';
 import { Avatar } from './Avatar';
@@ -298,8 +299,12 @@ export function GroupChatView({
       await sendChatMessage({ chatId: chat.id, sender: profile, text: trimmed });
       setText('');
       return true;
-    } catch {
-      setSendError('Mesaj gönderilemedi. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setSendError(
+        mapFirestoreError(err, 'Mesaj gönderilemedi. Lütfen tekrar deneyin.', {
+          isMediaWrite: trimmed.startsWith('[IMG]data:image/'),
+        }),
+      );
       return false;
     } finally {
       setSending(false);

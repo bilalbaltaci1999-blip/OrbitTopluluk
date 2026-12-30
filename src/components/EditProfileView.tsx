@@ -13,6 +13,7 @@ import {
 import type { PublicProfile } from '../types';
 import { LIMITS, validateDisplayName, validatePhotoUrl } from '../lib/validation';
 import { compressAvatarFile } from '../lib/imageUpload';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import { updateUserProfile } from '../services/socialService';
 import { Avatar } from './Avatar';
 
@@ -82,19 +83,35 @@ export function EditProfileView({
     bio?: string;
     photoURL?: string;
   }) => {
-    const nextDisplayName = (patch.displayName ?? profile.displayName).trim();
-    const nextBio = (patch.bio ?? profile.bio).trim();
-    const nextPhotoURL = (patch.photoURL ?? profile.photoURL).trim();
+    const hasDisplayName = patch.displayName !== undefined;
+    const hasBio = patch.bio !== undefined;
+    const hasPhotoURL = patch.photoURL !== undefined;
 
-    const nameErr = validateDisplayName(nextDisplayName);
-    if (nameErr) {
-      setError(nameErr);
+    const nextDisplayName = hasDisplayName
+      ? patch.displayName!.trim()
+      : profile.displayName;
+    const nextBio = hasBio ? patch.bio!.trim() : profile.bio;
+    const nextPhotoURL = hasPhotoURL
+      ? patch.photoURL!.trim()
+      : profile.photoURL;
+
+    if (hasDisplayName) {
+      const nameErr = validateDisplayName(nextDisplayName);
+      if (nameErr) {
+        setError(nameErr);
+        return;
+      }
+    }
+    if (hasBio && nextBio.length > LIMITS.BIO_MAX) {
+      setError(`Profil açıklaması en fazla ${LIMITS.BIO_MAX} karakter olabilir.`);
       return;
     }
-    const urlErr = validatePhotoUrl(nextPhotoURL, LIMITS.AVATAR_DATA_MAX);
-    if (urlErr) {
-      setError(urlErr);
-      return;
+    if (hasPhotoURL) {
+      const urlErr = validatePhotoUrl(nextPhotoURL, LIMITS.AVATAR_DATA_MAX);
+      if (urlErr) {
+        setError(urlErr);
+        return;
+      }
     }
 
     setError(null);
@@ -102,9 +119,9 @@ export function EditProfileView({
     try {
       await updateUserProfile({
         uid: profile.uid,
-        displayName: nextDisplayName,
-        bio: nextBio,
-        photoURL: nextPhotoURL,
+        ...(hasDisplayName ? { displayName: nextDisplayName } : {}),
+        ...(hasBio ? { bio: nextBio } : {}),
+        ...(hasPhotoURL ? { photoURL: nextPhotoURL } : {}),
       });
       onProfileUpdated({
         ...profile,
@@ -114,8 +131,14 @@ export function EditProfileView({
       });
       setActiveField(null);
       setToast('Profil güncellendi.');
-    } catch {
-      setError('Profil güncellenemedi. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setError(
+        mapFirestoreError(err, 'Profil güncellenemedi. Lütfen tekrar deneyin.', {
+          isMediaWrite:
+            (hasPhotoURL && nextPhotoURL.startsWith('data:image/')) ||
+            profile.photoURL.startsWith('data:image/'),
+        }),
+      );
     } finally {
       setSaving(false);
     }

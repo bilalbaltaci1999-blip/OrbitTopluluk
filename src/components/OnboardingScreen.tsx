@@ -18,6 +18,7 @@ import {
   validateUsername,
 } from '../lib/validation';
 import { compressAvatarFile } from '../lib/imageUpload';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import { createAccountProfile, isUsernameAvailable } from '../services/socialService';
 import type { AuthProviderKind, PublicProfile } from '../types';
 import { Avatar } from './Avatar';
@@ -204,8 +205,12 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
         // Ignore storage errors
       }
       onComplete(profile);
-    } catch {
-      setError('Profil oluşturulurken bir sorun oluştu. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setError(
+        mapFirestoreError(err, 'Profil oluşturulurken bir sorun oluştu. Lütfen tekrar deneyin.', {
+          isMediaWrite: photoURL.trim().startsWith('data:image/'),
+        }),
+      );
     } finally {
       setSubmitting(false);
     }

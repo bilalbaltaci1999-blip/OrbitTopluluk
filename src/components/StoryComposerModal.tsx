@@ -17,6 +17,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { createStory, deleteStory } from '../services/socialService';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import { compressStoryImageFile } from '../lib/imageUpload';
 import { validatePhotoUrl } from '../lib/validation';
 import { parseStoryAudioURL, validateStoryAudioInput } from '../lib/storyAudio';
@@ -169,7 +170,7 @@ export function StoryComposerModal({
     const trimmedText = text.trim();
     const trimmedUrl = imageURL.trim();
     if (!trimmedText && !trimmedUrl) {
-      setError('Taslak kaydetmek için metin veya görsel bağlantısı ekleyin.');
+      setError('Taslak kaydetmek için bir metin yazın veya galeriden fotoğraf ekleyin.');
       return;
     }
     if (trimmedUrl) {
@@ -256,8 +257,14 @@ export function StoryComposerModal({
       }
       onStoryPublished(created);
       onClose();
-    } catch {
-      setError('Hikâye paylaşılamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.');
+    } catch (err) {
+      setError(
+        mapFirestoreError(
+          err,
+          'Hikâye paylaşılamadı. Lütfen bağlantınızı kontrol edip tekrar deneyin.',
+          { isMediaWrite: trimmedUrl.startsWith('data:image/') },
+        ),
+      );
     } finally {
       setPublishing(false);
     }
