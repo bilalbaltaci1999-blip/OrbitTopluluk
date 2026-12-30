@@ -305,6 +305,8 @@ export function ActivityView({
         profile={profile}
         members={members}
         publicPosts={publicPosts}
+        allChats={chats}
+        storyMedia={stories}
         onChatUpdated={(updated) => {
           setSelectedChat(updated);
           setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
@@ -387,7 +389,11 @@ export function ActivityView({
           </div>
           <p className="text-[13px] text-[#6B6880] truncate mt-0.5">
             {chat.lastMessageText
-              ? `${isLastMine ? 'Sen: ' : ''}${chat.lastMessageText}`
+              ? `${isLastMine ? 'Sen: ' : ''}${
+                  chat.lastMessageText.startsWith('[IMG]')
+                    ? 'Fotoğraf'
+                    : chat.lastMessageText
+                }`
               : `${chat.memberIds.length} üye · Sohbeti başlat`}
           </p>
         </div>

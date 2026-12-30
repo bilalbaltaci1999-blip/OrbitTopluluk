@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  AlertCircle,
   Bookmark,
   Calendar,
   Check,
@@ -30,7 +29,6 @@ import type {
   StoryHighlight,
   StoryItem,
 } from '../types';
-import { LIMITS, validateDisplayName, validatePhotoUrl } from '../lib/validation';
 import { getStoryThemeClass } from '../lib/storyThemes';
 import {
   deletePost,
@@ -42,9 +40,9 @@ import {
   fetchUserPosts,
   togglePostLike,
   updatePost,
-  updateUserProfile,
 } from '../services/socialService';
 import { Avatar } from './Avatar';
+import { EditProfileView } from './EditProfileView';
 import { PostCard } from './PostCard';
 import { StoryComposerModal } from './StoryComposerModal';
 import { StoryViewerModal } from './StoryViewerModal';
@@ -100,14 +98,8 @@ export function ProfileView({
   const [bannerFailed, setBannerFailed] = useState(false);
   const [activeTab, setActiveTab] = useState<ProfileTab>('posts');
 
-  // Edit profile modal state
+  // Edit profile view state
   const [editModalOpen, setEditModalOpen] = useState(false);
-  const [displayName, setDisplayName] = useState(profile.displayName);
-  const [bio, setBio] = useState(profile.bio);
-  const [location, setLocation] = useState(profile.location);
-  const [photoURL, setPhotoURL] = useState(profile.photoURL);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   // Quick sheets & modals
   const [menuOpen, setMenuOpen] = useState(false);
@@ -184,11 +176,6 @@ export function ProfileView({
   );
 
   const openEditProfile = () => {
-    setDisplayName(profile.displayName);
-    setBio(profile.bio);
-    setLocation(profile.location);
-    setPhotoURL(profile.photoURL);
-    setError(null);
     setMenuOpen(false);
     setEditModalOpen(true);
   };
@@ -207,44 +194,6 @@ export function ProfileView({
       setHighlights((prev) => prev.filter((item) => item.id !== highlightId));
     } finally {
       setDeletingHighlightId(null);
-    }
-  };
-
-  const handleSaveProfile = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setError(null);
-    const nameErr = validateDisplayName(displayName);
-    if (nameErr) {
-      setError(nameErr);
-      return;
-    }
-    const urlErr = validatePhotoUrl(photoURL);
-    if (urlErr) {
-      setError(urlErr);
-      return;
-    }
-
-    setSaving(true);
-    try {
-      await updateUserProfile({
-        uid: profile.uid,
-        displayName,
-        bio,
-        location,
-        photoURL,
-      });
-      onProfileUpdated({
-        ...profile,
-        displayName: displayName.trim(),
-        bio: bio.trim(),
-        location: location.trim(),
-        photoURL: photoURL.trim(),
-      });
-      setEditModalOpen(false);
-    } catch {
-      setError('Profil güncellenemedi. Lütfen tekrar deneyin.');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -1054,139 +1003,13 @@ export function ProfileView({
         </div>
       )}
 
-      {/* Edit Profile Modal */}
+      {/* Edit Profile Full-Screen View */}
       {editModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center sm:p-4"
-          onClick={() => !saving && setEditModalOpen(false)}
-        >
-          <form
-            onSubmit={(e) => void handleSaveProfile(e)}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-[440px] bg-white rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto"
-          >
-            <div className="relative flex items-center justify-center">
-              <h2 className="text-[16px] font-bold text-[#1E1B2E]">
-                Profili Düzenle
-              </h2>
-              <button
-                type="button"
-                onClick={() => setEditModalOpen(false)}
-                aria-label="Kapat"
-                className="absolute right-0 w-8 h-8 flex items-center justify-center hover:bg-[#F5F5F9] rounded-full cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {error && (
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200/80 text-red-800 text-[13px]">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <div className="grid sm:grid-cols-2 gap-3.5">
-              <div>
-                <label
-                  htmlFor="edit-name"
-                  className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5"
-                >
-                  Ad Soyad
-                </label>
-                <input
-                  id="edit-name"
-                  type="text"
-                  maxLength={LIMITS.DISPLAY_NAME_MAX}
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl focus:bg-white focus:outline-none focus:border-[#34237A]"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="edit-location"
-                  className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5"
-                >
-                  Şehir
-                </label>
-                <input
-                  id="edit-location"
-                  type="text"
-                  maxLength={LIMITS.LOCATION_MAX}
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Örn. Ankara"
-                  className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl focus:bg-white focus:outline-none focus:border-[#34237A]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="edit-photo"
-                className="block text-[13px] font-medium text-[#1E1B2E] mb-1.5"
-              >
-                Profil Fotoğrafı URL{' '}
-                <span className="font-normal text-[#8A889E]">(https:// ile)</span>
-              </label>
-              <input
-                id="edit-photo"
-                type="url"
-                maxLength={LIMITS.PHOTO_URL_MAX}
-                value={photoURL}
-                onChange={(e) => setPhotoURL(e.target.value)}
-                placeholder="https://..."
-                className="w-full h-11 px-3.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl focus:bg-white focus:outline-none focus:border-[#34237A]"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="edit-bio"
-                  className="block text-[13px] font-medium text-[#1E1B2E]"
-                >
-                  Biyografi
-                </label>
-                <span className="text-xs text-[#8A889E] tabular-nums">
-                  {bio.length}/{LIMITS.BIO_MAX}
-                </span>
-              </div>
-              <textarea
-                id="edit-bio"
-                rows={3}
-                maxLength={LIMITS.BIO_MAX}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl focus:bg-white focus:outline-none focus:border-[#34237A] resize-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-2.5 pt-1">
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex-1 h-11 rounded-full bg-[#34237A] hover:bg-[#291A63] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                {saving ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Check className="w-4 h-4" />
-                )}
-                Kaydet
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditModalOpen(false)}
-                disabled={saving}
-                className="h-11 px-5 rounded-full bg-[#F1F1F3] text-[#1E1B2E] text-sm font-medium cursor-pointer"
-              >
-                Vazgeç
-              </button>
-            </div>
-          </form>
-        </div>
+        <EditProfileView
+          profile={profile}
+          onClose={() => setEditModalOpen(false)}
+          onProfileUpdated={onProfileUpdated}
+        />
       )}
 
       {/* Story Composer Modal */}

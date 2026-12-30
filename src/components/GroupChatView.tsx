@@ -7,10 +7,14 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Flag,
+  Forward,
   Gift,
   Image as ImageIcon,
+  ImagePlus,
   Keyboard,
+  Link2,
   Loader2,
   Mic,
   MicOff,
@@ -52,7 +56,8 @@ import {
   WALLPAPER_OPTIONS,
   type ChatPrefs,
 } from '../lib/chatPrefs';
-import type { ChatMessage, GroupChat, PostItem, PublicProfile } from '../types';
+import { validatePhotoUrl } from '../lib/validation';
+import type { ChatMessage, GroupChat, PostItem, PublicProfile, StoryItem } from '../types';
 import { Avatar } from './Avatar';
 
 type ChatScreenMode = 'chat' | 'settings';
@@ -66,10 +71,11 @@ type SettingsSheet =
   | 'more'
   | 'report';
 
-interface LocalThumb {
+interface MediaThumb {
   id: string;
   url: string;
   name: string;
+  isLocal: boolean;
 }
 
 interface GroupChatViewProps {
@@ -77,12 +83,43 @@ interface GroupChatViewProps {
   profile: PublicProfile;
   members?: PublicProfile[];
   publicPosts?: PostItem[];
+  allChats?: GroupChat[];
+  storyMedia?: StoryItem[];
   onBack: () => void;
   onChatUpdated?: (next: GroupChat) => void;
 }
 
 const CANCELLED_CALL_TEXT = 'İptal edilen sesli arama';
 const SHARED_POST_PREFIX = 'Paylaşılan gönderi — ';
+const SHARED_IMAGE_PREFIX = '[IMG]';
+
+interface ParsedImageMessage {
+  url: string;
+  caption: string;
+}
+
+function parseImageMessage(raw: string): ParsedImageMessage | null {
+  if (!raw.startsWith(SHARED_IMAGE_PREFIX)) return null;
+  const rest = raw.slice(SHARED_IMAGE_PREFIX.length);
+  const newlineIdx = rest.indexOf('\n');
+  const url = (newlineIdx === -1 ? rest : rest.slice(0, newlineIdx)).trim();
+  const caption = newlineIdx === -1 ? '' : rest.slice(newlineIdx + 1).trim();
+  if (!url || validatePhotoUrl(url) !== null || !url.startsWith('https://')) {
+    return null;
+  }
+  return { url, caption };
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
 
 function formatMessageTime(ms?: number): string {
   if (!ms) return '';
@@ -110,6 +147,8 @@ export function GroupChatView({
   profile,
   members = [],
   publicPosts = [],
+  allChats = [],
+  storyMedia = [],
   onBack,
   onChatUpdated,
 }: GroupChatViewProps) {
@@ -136,11 +175,24 @@ export function GroupChatView({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Device thumbnails selected in chat
-  const [thumbs, setThumbs] = useState<LocalThumb[]>([]);
+  // Device thumbnails & quick media picker state
+  const [thumbs, setThumbs] = useState<MediaThumb[]>([]);
+  const [selectedThumb, setSelectedThumb] = useState<MediaThumb | null>(null);
+  const [thumbCaption, setThumbCaption] = useState('');
+  const [showImageUrlInput, setShowImageUrlInput] = useState(false);
+  const [imageUrlDraft, setImageUrlDraft] = useState('');
   const albumInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const thumbUrlsRef = useRef<string[]>([]);
+
+  // Image preview lightbox & forward sheet
+  const [previewImage, setPreviewImage] = useState<{ url: string; caption: string } | null>(null);
+  const [forwardingMessage, setForwardingMessage] = useState<ChatMessage | null>(null);
+  const [forwardingChatId, setForwardingChatId] = useState<string | null>(null);
+
+  // Voice dictation state
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
   // Voice call overlay state
   const [callState, setCallState] = useState<'idle' | 'active' | 'minimized'>('idle');
@@ -160,6 +212,11 @@ export function GroupChatView({
   useEffect(() => {
     return () => {
       thumbUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore stop error on unmount
+      }
     };
   }, []);
 
@@ -298,15 +355,143 @@ export function GroupChatView({
     }
   };
 
+  const remoteStoryThumbs = useMemo<MediaThumb[]>(() => {
+    const seen = new Set<string>();
+    const list: MediaThumb[] = [];
+    for (const st of storyMedia) {
+      if (st.imageURL && st.imageURL.startsWith('https://') && !seen.has(st.imageURL)) {
+        seen.add(st.imageURL);
+        list.push({
+          id: `story_${st.id}`,
+          url: st.imageURL,
+          name: st.text || st.authorName || 'Hikâye görseli',
+          isLocal: false,
+        });
+      }
+      if (list.length >= 16) break;
+    }
+    return list;
+  }, [storyMedia]);
+
+  const quickStripThumbs = useMemo<MediaThumb[]>(() => {
+    return [...thumbs, ...remoteStoryThumbs];
+  }, [thumbs, remoteStoryThumbs]);
+
+  const forwardTargetChats = useMemo(
+    () => allChats.filter((c) => c.id !== chat.id),
+    [allChats, chat.id],
+  );
+
   const handleMediaSelected = (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const added: LocalThumb[] = Array.from(files).map((file, idx) => {
+    const added: MediaThumb[] = Array.from(files).map((file, idx) => {
       const url = URL.createObjectURL(file);
       thumbUrlsRef.current.push(url);
-      return { id: `${Date.now()}_${idx}`, url, name: file.name };
+      return { id: `${Date.now()}_${idx}`, url, name: file.name, isLocal: true };
     });
     setThumbs((prev) => [...added, ...prev].slice(0, 14));
+    setSelectedThumb(added[0]);
+    setThumbCaption('');
+    setShowImageUrlInput(false);
     setDrawer('plus');
+  };
+
+  const handleSendImageUrl = async (url: string, caption: string) => {
+    const trimmedUrl = url.trim();
+    const validationErr = validatePhotoUrl(trimmedUrl);
+    if (!trimmedUrl || validationErr || !trimmedUrl.startsWith('https://')) {
+      setToast('Lütfen geçerli bir https:// görsel bağlantısı girin.');
+      return;
+    }
+    const cleanCaption = caption.trim().slice(0, 380);
+    const payload = `${SHARED_IMAGE_PREFIX}${trimmedUrl}${cleanCaption ? `\n${cleanCaption}` : ''}`;
+    await sendDirectText(payload);
+    setSelectedThumb(null);
+    setThumbCaption('');
+    setImageUrlDraft('');
+    setShowImageUrlInput(false);
+    setDrawer(null);
+  };
+
+  const handleForwardToChat = async (targetChat: GroupChat) => {
+    if (!forwardingMessage || forwardingChatId) return;
+    setForwardingChatId(targetChat.id);
+    try {
+      await sendChatMessage({
+        chatId: targetChat.id,
+        sender: profile,
+        text: forwardingMessage.text,
+      });
+      setToast(`"${targetChat.name}" sohbetine iletildi.`);
+      setForwardingMessage(null);
+    } catch {
+      setToast('Mesaj iletilemedi. Lütfen tekrar deneyin.');
+    } finally {
+      setForwardingChatId(null);
+    }
+  };
+
+  const handleCopyMessage = async (msg: ChatMessage) => {
+    const img = parseImageMessage(msg.text);
+    const copyText = img
+      ? [img.caption, img.url].filter(Boolean).join('\n')
+      : msg.text.startsWith(SHARED_POST_PREFIX)
+        ? msg.text.slice(SHARED_POST_PREFIX.length)
+        : msg.text;
+    try {
+      await navigator.clipboard.writeText(copyText);
+      setToast('Kopyalandı.');
+    } catch {
+      setToast('Kopyalanamadı.');
+    }
+    setForwardingMessage(null);
+  };
+
+  const handleVoiceToggle = () => {
+    if (prefs.blocked) {
+      setToast('Engellenmiş sohbete mesaj gönderilemez.');
+      return;
+    }
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+    };
+    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Ctor) {
+      setToast('Tarayıcınız sesle yazmayı desteklemiyor. Metin alanını kullanabilirsiniz.');
+      return;
+    }
+    try {
+      const rec = new Ctor();
+      rec.lang = 'tr-TR';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+        if (transcript) {
+          setText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+          inputRef.current?.focus();
+        }
+      };
+      rec.onerror = () => {
+        setListening(false);
+        setToast('Mikrofon erişilemedi veya ses algılanamadı.');
+      };
+      rec.onend = () => {
+        setListening(false);
+      };
+      recognitionRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      setToast('Sesle yazma başlatılamadı.');
+    }
   };
 
   // --- VOICE CALL OVERLAY (matching Screenshot 3) ---
@@ -1139,6 +1324,7 @@ export function GroupChatView({
             const showDate = !prev || (curMs > 0 && curMs - prevMs > 30 * 60 * 1000);
             const isCancelledCall = msg.text === CANCELLED_CALL_TEXT;
             const isSharedPost = msg.text.startsWith(SHARED_POST_PREFIX);
+            const imageData = parseImageMessage(msg.text);
 
             return (
               <div key={msg.id}>
@@ -1165,42 +1351,103 @@ export function GroupChatView({
                       onClick={handleStartCall}
                       className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 flex items-center gap-3 text-left cursor-pointer hover:opacity-95 transition-opacity ${bubbleTheme.bubbleClass}`}
                     >
-                      <span className="w-9 h-9 rounded-full bg-white text-[#6C5CE7] flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-full bg-white text-[#7C5CFF] flex items-center justify-center shrink-0">
                         <PhoneOff className="w-4 h-4" />
                       </span>
                       <div className="min-w-0">
                         <p className="text-[13.5px] font-semibold leading-tight">
                           İptal edilen sesli arama
                         </p>
-                        <p className="text-[11px] text-white/80 mt-0.5">
+                        <p className="text-[11px] text-white/85 mt-0.5">
                           Tekrar aramak için dokunun
                         </p>
                       </div>
                     </button>
-                  ) : isSharedPost ? (
+                  ) : imageData ? (
                     <div
-                      className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 ${
-                        isMine
-                          ? `${bubbleTheme.bubbleClass} rounded-br-md`
-                          : wallpaper.isDark
-                            ? 'bg-[#262334] text-white rounded-bl-md'
-                            : 'bg-[#F1F1F3] text-[#1E1B2E] rounded-bl-md'
+                      className={`flex items-center gap-2 max-w-[85%] ${
+                        isMine ? 'flex-row-reverse' : 'flex-row'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide opacity-80 mb-1">
-                        <Play className="w-3 h-3 fill-current" />
-                        Paylaşılan gönderi
-                      </div>
-                      <p className="text-[13.5px] leading-snug whitespace-pre-wrap break-words">
-                        {msg.text.slice(SHARED_POST_PREFIX.length)}
-                      </p>
-                      <p
-                        className={`text-[10px] mt-1 tabular-nums text-right ${
-                          isMine ? 'text-white/70' : 'text-[#8A889E]'
+                      <button
+                        type="button"
+                        onClick={() => setPreviewImage(imageData)}
+                        className={`overflow-hidden rounded-2xl text-left cursor-pointer hover:opacity-95 transition-opacity ${
+                          isMine
+                            ? `${bubbleTheme.bubbleClass}`
+                            : wallpaper.isDark
+                              ? 'bg-[#262334] text-white'
+                              : 'bg-[#F1F1F3] text-[#1E1B2E]'
                         }`}
                       >
-                        {formatMessageTime(curMs)}
-                      </p>
+                        <img
+                          src={imageData.url}
+                          alt={imageData.caption || 'Paylaşılan görsel'}
+                          className="w-[210px] sm:w-[240px] max-h-[240px] object-cover block bg-[#E8E8EE]"
+                        />
+                        {imageData.caption && (
+                          <p className="px-3 py-1.5 text-[13px] leading-snug break-words">
+                            {imageData.caption}
+                          </p>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForwardingMessage(msg)}
+                        aria-label="İlet veya paylaş"
+                        title="İlet / Paylaş"
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                          wallpaper.isDark
+                            ? 'bg-white/15 hover:bg-white/25 text-white'
+                            : 'bg-[#F4F4F6] hover:bg-[#E7E7EC] text-[#1E1B2E]'
+                        }`}
+                      >
+                        <Forward className="w-4 h-4" strokeWidth={1.9} />
+                      </button>
+                    </div>
+                  ) : isSharedPost ? (
+                    <div
+                      className={`flex items-center gap-2 max-w-[85%] ${
+                        isMine ? 'flex-row-reverse' : 'flex-row'
+                      }`}
+                    >
+                      <div
+                        className={`rounded-2xl px-3.5 py-2.5 min-w-0 ${
+                          isMine
+                            ? `${bubbleTheme.bubbleClass} rounded-br-md`
+                            : wallpaper.isDark
+                              ? 'bg-[#262334] text-white rounded-bl-md'
+                              : 'bg-[#F1F1F3] text-[#1E1B2E] rounded-bl-md'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide opacity-80 mb-1">
+                          <Play className="w-3 h-3 fill-current" />
+                          Paylaşılan gönderi
+                        </div>
+                        <p className="text-[13.5px] leading-snug whitespace-pre-wrap break-words">
+                          {msg.text.slice(SHARED_POST_PREFIX.length)}
+                        </p>
+                        <p
+                          className={`text-[10px] mt-1 tabular-nums text-right ${
+                            isMine ? 'text-white/70' : 'text-[#8A889E]'
+                          }`}
+                        >
+                          {formatMessageTime(curMs)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setForwardingMessage(msg)}
+                        aria-label="İlet veya paylaş"
+                        title="İlet / Paylaş"
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                          wallpaper.isDark
+                            ? 'bg-white/15 hover:bg-white/25 text-white'
+                            : 'bg-[#F4F4F6] hover:bg-[#E7E7EC] text-[#1E1B2E]'
+                        }`}
+                      >
+                        <Forward className="w-4 h-4" strokeWidth={1.9} />
+                      </button>
                     </div>
                   ) : (
                     <div
@@ -1262,35 +1509,159 @@ export function GroupChatView({
         </div>
       )}
 
-      {/* Quick Device Thumbnail Strip (matching Screenshot 2) */}
-      {drawer === 'plus' && thumbs.length > 0 && (
-        <div className="px-3 pt-2 pb-1.5 bg-white border-t border-[#F0F0F5] flex items-center gap-1.5 overflow-x-auto shrink-0">
-          {thumbs.map((thumb) => (
-            <div
-              key={thumb.id}
-              className="relative w-14 h-14 rounded-lg overflow-hidden shrink-0 bg-[#F1F1F3]"
-            >
+      {/* Selected Media Preview / HTTPS URL Quick Send Bar */}
+      {drawer === 'plus' && (selectedThumb || showImageUrlInput) && (
+        <div className="px-3 py-2.5 bg-[#FAFAFC] border-t border-[#F0F0F5] flex items-center gap-2.5 shrink-0">
+          {selectedThumb && (
+            <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-[#E8E8EE] ring-1 ring-[#D8D8E4]">
               <img
-                src={thumb.url}
-                alt={thumb.name}
+                src={selectedThumb.url}
+                alt={selectedThumb.name}
                 className="w-full h-full object-cover"
               />
-              <button
-                type="button"
-                onClick={() =>
-                  setThumbs((prev) => prev.filter((item) => item.id !== thumb.id))
-                }
-                aria-label="Kaldır"
-                className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/60 text-white flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-2.5 h-2.5" />
-              </button>
             </div>
-          ))}
+          )}
+
+          <div className="flex-1 min-w-0 space-y-1">
+            {showImageUrlInput || selectedThumb?.isLocal ? (
+              <>
+                <input
+                  type="url"
+                  value={imageUrlDraft}
+                  onChange={(e) => setImageUrlDraft(e.target.value)}
+                  placeholder="https:// görsel bağlantısı (cihaz önizlemesi yalnızca sizde)"
+                  className="w-full h-8 px-2.5 text-xs bg-white border border-[#E0E0EA] focus:border-[#7C5CFF] rounded-lg outline-none text-[#1E1B2E] placeholder:text-[#8A889E]"
+                />
+                {selectedThumb?.isLocal && (
+                  <p className="text-[10px] text-[#7B7891] truncate">
+                    Seçilen: {selectedThumb.name} · Herkesle paylaşmak için https:// linki yapıştırın.
+                  </p>
+                )}
+              </>
+            ) : (
+              <input
+                type="text"
+                value={thumbCaption}
+                maxLength={380}
+                onChange={(e) => setThumbCaption(e.target.value)}
+                placeholder="Görsele açıklama ekle (isteğe bağlı)..."
+                className="w-full h-8 px-2.5 text-xs bg-white border border-[#E0E0EA] focus:border-[#7C5CFF] rounded-lg outline-none text-[#1E1B2E] placeholder:text-[#8A889E]"
+              />
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={sending || prefs.blocked}
+            onClick={() => {
+              if (showImageUrlInput || selectedThumb?.isLocal) {
+                void handleSendImageUrl(imageUrlDraft, thumbCaption);
+              } else if (selectedThumb) {
+                void handleSendImageUrl(selectedThumb.url, thumbCaption);
+              }
+            }}
+            className="h-8 px-3 rounded-lg bg-[#7C5CFF] hover:bg-[#6A48F5] text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Gönder'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedThumb(null);
+              setThumbCaption('');
+              setShowImageUrlInput(false);
+            }}
+            aria-label="Kapat"
+            className="w-7 h-7 rounded-full hover:bg-[#EAEAEF] flex items-center justify-center text-[#6B6880] shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {/* Bottom Composer Bar (matching Screenshots 1 & 2) */}
+      {/* Quick Horizontal Media Thumbnail Strip (always visible when '+' tray is open) */}
+      {drawer === 'plus' && (
+        <div className="px-3 pt-2.5 pb-1.5 bg-white border-t border-[#F0F0F5] flex items-center gap-1.5 overflow-x-auto shrink-0">
+          <button
+            type="button"
+            onClick={() => albumInputRef.current?.click()}
+            title="Cihazdan fotoğraf/video seç"
+            aria-label="Cihazdan medya seç"
+            className="w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-lg bg-[#F4F4F6] hover:bg-[#EAEAEF] border border-dashed border-[#D2D2DE] flex flex-col items-center justify-center gap-0.5 text-[#1E1B2E] shrink-0 cursor-pointer transition-colors"
+          >
+            <ImagePlus className="w-5 h-5" strokeWidth={1.8} />
+            <span className="text-[9px] font-semibold text-[#5E5B70]">Ekle</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedThumb(null);
+              setShowImageUrlInput((prev) => !prev);
+            }}
+            title="Görsel bağlantısı gönder"
+            aria-label="Görsel bağlantısı gönder"
+            className={`w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-lg flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer transition-colors ${
+              showImageUrlInput
+                ? 'bg-[#EFECFB] text-[#34237A] ring-2 ring-[#7C5CFF]'
+                : 'bg-[#F4F4F6] hover:bg-[#EAEAEF] text-[#1E1B2E]'
+            }`}
+          >
+            <Link2 className="w-5 h-5" strokeWidth={1.8} />
+            <span className="text-[9px] font-semibold">Link</span>
+          </button>
+
+          {quickStripThumbs.map((thumb) => {
+            const isSelected = selectedThumb?.id === thumb.id;
+            return (
+              <div
+                key={thumb.id}
+                className={`relative w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-lg overflow-hidden shrink-0 bg-[#F1F1F3] transition-all ${
+                  isSelected ? 'ring-2 ring-[#7C5CFF] ring-offset-1' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowImageUrlInput(false);
+                    setSelectedThumb((prev) => (prev?.id === thumb.id ? null : thumb));
+                    setThumbCaption('');
+                  }}
+                  className="w-full h-full block cursor-pointer"
+                  aria-label={thumb.name}
+                >
+                  <img
+                    src={thumb.url}
+                    alt={thumb.name}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+                {isSelected && (
+                  <span className="absolute top-1 left-1 w-4 h-4 rounded-full bg-[#7C5CFF] text-white flex items-center justify-center pointer-events-none">
+                    <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                  </span>
+                )}
+                {thumb.isLocal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThumbs((prev) => prev.filter((item) => item.id !== thumb.id));
+                      if (selectedThumb?.id === thumb.id) setSelectedThumb(null);
+                    }}
+                    aria-label="Kaldır"
+                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/60 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Bottom Composer Bar (matching Screenshots 1, 2 & Attachment Tray) */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="px-2.5 py-2 border-t border-[#F0F0F5] bg-white flex items-center gap-2 shrink-0"
@@ -1301,7 +1672,7 @@ export function GroupChatView({
           aria-label="Kamera"
           className="w-9 h-9 rounded-full flex items-center justify-center text-[#1E1B2E] hover:bg-[#F5F5F9] cursor-pointer shrink-0"
         >
-          <Camera className="w-[22px] h-[22px]" strokeWidth={1.9} />
+          <Camera className="w-[22px] h-[22px]" strokeWidth={2} />
         </button>
 
         <div className="flex-1 h-10 px-3.5 rounded-full bg-[#F4F4F7] flex items-center gap-1.5 min-w-0">
@@ -1313,15 +1684,20 @@ export function GroupChatView({
             disabled={prefs.blocked}
             onFocus={() => drawer === 'plus' && setDrawer(null)}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Mesaj..."
+            placeholder={listening ? 'Dinleniyor...' : 'Mesaj...'}
             className="flex-1 min-w-0 bg-transparent text-sm text-[#1E1B2E] placeholder:text-[#8A889E] outline-none disabled:opacity-50"
           />
 
           <button
             type="button"
-            onClick={() => setToast('Sesli mesaj için metin alanını kullanabilirsiniz.')}
-            aria-label="Sesli mesaj"
-            className="w-7 h-7 flex items-center justify-center text-[#1E1B2E] hover:opacity-70 cursor-pointer shrink-0"
+            onClick={handleVoiceToggle}
+            aria-label={listening ? 'Dinlemeyi durdur' : 'Sesle yaz'}
+            title={listening ? 'Dinlemeyi durdur' : 'Sesle yaz'}
+            className={`w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 transition-colors ${
+              listening
+                ? 'bg-[#FE2C55] text-white animate-pulse'
+                : 'text-[#1E1B2E] hover:opacity-70'
+            }`}
           >
             <Mic className="w-[18px] h-[18px]" strokeWidth={1.9} />
           </button>
@@ -1364,6 +1740,8 @@ export function GroupChatView({
             onClick={() => {
               if (drawer === 'plus') {
                 setDrawer(null);
+                setSelectedThumb(null);
+                setShowImageUrlInput(false);
                 inputRef.current?.focus();
               } else {
                 setDrawer('plus');
@@ -1397,18 +1775,18 @@ export function GroupChatView({
         </div>
       )}
 
-      {/* Expanded '+' Attachment Drawer (matching Screenshot 2) */}
+      {/* Expanded '+' Attachment Drawer (matching Screenshot 2 & Attachment Tray) */}
       {drawer === 'plus' && (
-        <div className="px-4 py-5 bg-white border-t border-[#F0F0F5] grid grid-cols-4 gap-3 shrink-0">
+        <div className="px-4 py-6 sm:py-7 bg-white border-t border-[#F0F0F5] grid grid-cols-4 gap-3 shrink-0">
           <button
             type="button"
             onClick={() => albumInputRef.current?.click()}
             className="flex flex-col items-center gap-2 cursor-pointer group"
           >
-            <span className="w-14 h-14 rounded-full bg-[#F4F4F6] group-hover:bg-[#EAEAEE] flex items-center justify-center transition-colors">
+            <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#F4F4F6] group-hover:bg-[#EAEAEE] flex items-center justify-center transition-colors">
               <ImageIcon className="w-6 h-6 text-[#1E1B2E]" />
             </span>
-            <span className="text-[11px] font-medium text-[#1E1B2E]">Albüm</span>
+            <span className="text-[11px] sm:text-xs font-medium text-[#1E1B2E]">Albüm</span>
           </button>
 
           <button
@@ -1416,10 +1794,10 @@ export function GroupChatView({
             onClick={() => cameraInputRef.current?.click()}
             className="flex flex-col items-center gap-2 cursor-pointer group"
           >
-            <span className="w-14 h-14 rounded-full bg-[#F4F4F6] group-hover:bg-[#EAEAEE] flex items-center justify-center transition-colors">
+            <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#F4F4F6] group-hover:bg-[#EAEAEE] flex items-center justify-center transition-colors">
               <Camera className="w-6 h-6 text-[#1E1B2E]" />
             </span>
-            <span className="text-[11px] font-medium text-[#1E1B2E]">Kamera</span>
+            <span className="text-[11px] sm:text-xs font-medium text-[#1E1B2E]">Kamera</span>
           </button>
 
           <button
@@ -1427,10 +1805,10 @@ export function GroupChatView({
             onClick={() => setDrawer('greetings')}
             className="flex flex-col items-center gap-2 cursor-pointer group"
           >
-            <span className="w-14 h-14 rounded-full bg-[#F4F4F6] group-hover:bg-[#EAEAEE] flex items-center justify-center transition-colors">
+            <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#F4F4F6] group-hover:bg-[#EAEAEE] flex items-center justify-center transition-colors">
               <Gift className="w-6 h-6 text-[#1E1B2E]" />
             </span>
-            <span className="text-[11px] font-medium text-[#1E1B2E] text-center leading-tight">
+            <span className="text-[11px] sm:text-xs font-medium text-[#1E1B2E] text-center leading-tight">
               Tebrik Kartları
             </span>
           </button>
@@ -1440,10 +1818,10 @@ export function GroupChatView({
             onClick={() => setDrawer('sharePost')}
             className="flex flex-col items-center gap-2 cursor-pointer group"
           >
-            <span className="w-14 h-14 rounded-full bg-[#F4F4F6] group-hover:bg-[#EAEAEE] flex items-center justify-center transition-colors">
+            <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#F4F4F6] group-hover:bg-[#EAEAEE] flex items-center justify-center transition-colors">
               <Play className="w-6 h-6 text-[#1E1B2E] fill-[#1E1B2E]" />
             </span>
-            <span className="text-[11px] font-medium text-[#1E1B2E] text-center leading-tight">
+            <span className="text-[11px] sm:text-xs font-medium text-[#1E1B2E] text-center leading-tight">
               Gönderiyi paylaş
             </span>
           </button>
@@ -1527,6 +1905,112 @@ export function GroupChatView({
               ))}
             </div>
           )}
+        </div>
+      )}
+      {/* Image Preview Lightbox */}
+      {previewImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewImage(null)}
+            aria-label="Kapat"
+            className="absolute top-5 right-5 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={previewImage.url}
+            alt={previewImage.caption || 'Görsel önizleme'}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[80vh] rounded-2xl object-contain"
+          />
+          {previewImage.caption && (
+            <p
+              onClick={(e) => e.stopPropagation()}
+              className="mt-3 text-sm text-white/90 text-center max-w-md"
+            >
+              {previewImage.caption}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Forward / Share Message Sheet */}
+      {forwardingMessage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center"
+          onClick={() => !forwardingChatId && setForwardingMessage(null)}
+        >
+          <div
+            className="w-full sm:max-w-[440px] bg-white rounded-t-2xl px-5 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-h-[70vh] flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="relative flex items-center justify-center mb-3 shrink-0">
+              <h2 className="text-[16px] font-bold text-[#1E1B2E]">İlet / Paylaş</h2>
+              <button
+                type="button"
+                onClick={() => setForwardingMessage(null)}
+                aria-label="Kapat"
+                className="absolute right-0 w-8 h-8 flex items-center justify-center hover:bg-[#F5F5F9] rounded-full cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyMessage(forwardingMessage)}
+              className="w-full mb-3 px-3.5 py-2.5 rounded-xl bg-[#F4F4F7] hover:bg-[#EAEAEE] flex items-center gap-2.5 text-sm font-medium text-[#1E1B2E] cursor-pointer shrink-0"
+            >
+              <Copy className="w-4 h-4 text-[#34237A]" />
+              <span>
+                {parseImageMessage(forwardingMessage.text)
+                  ? 'Bağlantıyı kopyala'
+                  : 'Metni kopyala'}
+              </span>
+            </button>
+
+            <div className="overflow-y-auto divide-y divide-[#F2F2F6]">
+              {forwardTargetChats.length === 0 ? (
+                <p className="text-xs text-[#6B6880] py-5 text-center">
+                  İletilecek başka sohbet bulunmuyor.
+                </p>
+              ) : (
+                forwardTargetChats.map((target) => (
+                  <div
+                    key={target.id}
+                    className="py-2.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+                        <Users className="w-4 h-4" />
+                      </div>
+                      <span className="text-sm font-medium text-[#1E1B2E] truncate">
+                        {target.name}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={Boolean(forwardingChatId)}
+                      onClick={() => void handleForwardToChat(target)}
+                      className="h-8 px-3.5 rounded-full bg-[#7C5CFF] hover:bg-[#6A48F5] text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      {forwardingChatId === target.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        'Gönder'
+                      )}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
