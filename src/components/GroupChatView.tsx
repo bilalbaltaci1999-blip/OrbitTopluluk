@@ -290,12 +290,12 @@ export function GroupChatView({
   }, [chat.memberIds, members, profile]);
 
   const visibleMessages = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     if (!q) return messages;
     return messages.filter(
       (m) =>
-        m.text.toLowerCase().includes(q) ||
-        m.senderName.toLowerCase().includes(q),
+        m.text.toLocaleLowerCase('tr-TR').includes(q) ||
+        m.senderName.toLocaleLowerCase('tr-TR').includes(q),
     );
   }, [messages, searchQuery]);
 

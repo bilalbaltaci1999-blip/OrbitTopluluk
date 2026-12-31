@@ -133,12 +133,12 @@ export function StoryShareSheet({
       if (!isPublicStory && !allowedViewerSet.has(m.uid)) return false;
       return true;
     });
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     if (!q) return base;
     return base.filter(
       (m) =>
-        m.displayName.toLowerCase().includes(q) ||
-        m.username.toLowerCase().includes(q),
+        m.displayName.toLocaleLowerCase('tr-TR').includes(q) ||
+        m.username.toLocaleLowerCase('tr-TR').includes(q),
     );
   }, [
     members,

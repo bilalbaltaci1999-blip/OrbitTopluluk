@@ -25,12 +25,12 @@ export function CreateGroupChatView({
   const [error, setError] = useState<string | null>(null);
 
   const filteredMembers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     if (!q) return members;
     return members.filter(
       (m) =>
-        m.displayName.toLowerCase().includes(q) ||
-        m.username.toLowerCase().includes(q),
+        m.displayName.toLocaleLowerCase('tr-TR').includes(q) ||
+        m.username.toLocaleLowerCase('tr-TR').includes(q),
     );
   }, [members, searchQuery]);
 

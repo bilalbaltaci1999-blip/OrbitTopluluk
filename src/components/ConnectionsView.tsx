@@ -201,12 +201,12 @@ export function ConnectionsView({
     else if (activeTab === 'friends') base = friendProfiles;
     else base = suggestedProfiles;
 
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLocaleLowerCase('tr-TR');
     const filtered = q
       ? base.filter(
           (m) =>
-            m.displayName.toLowerCase().includes(q) ||
-            m.username.toLowerCase().includes(q),
+            m.displayName.toLocaleLowerCase('tr-TR').includes(q) ||
+            m.username.toLocaleLowerCase('tr-TR').includes(q),
         )
       : base;
 

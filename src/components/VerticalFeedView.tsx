@@ -132,7 +132,7 @@ export function VerticalFeedView({
   };
 
   const visiblePosts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     return posts.filter((post) => {
       if (hiddenPostIds.has(post.id)) return false;
       if (feedScope === 'following') {
@@ -141,7 +141,7 @@ export function VerticalFeedView({
         }
       }
       if (q) {
-        const hay = `${post.authorName} ${post.authorUsername} ${post.content} ${post.category}`.toLowerCase();
+        const hay = `${post.authorName} ${post.authorUsername} ${post.content} ${post.category}`.toLocaleLowerCase('tr-TR');
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -155,7 +155,9 @@ export function VerticalFeedView({
       window.setTimeout(() => setBurstPostId(null), 650);
       if (!likedIds.has(post.id) && busyLikeId !== post.id) {
         setBusyLikeId(post.id);
-        void onToggleLike(post).finally(() => setBusyLikeId(null));
+        void onToggleLike(post)
+          .catch(() => showToast('Beğeni güncellenemedi.'))
+          .finally(() => setBusyLikeId(null));
       }
       lastTapRef.current = { id: '', time: 0 };
       return;

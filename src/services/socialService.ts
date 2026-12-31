@@ -1,4 +1,5 @@
 import {
+  arrayRemove,
   collection,
   deleteDoc,
   doc,
@@ -7,6 +8,7 @@ import {
   getDocs,
   increment,
   limit,
+  limitToLast,
   onSnapshot,
   orderBy,
   query,
@@ -330,7 +332,7 @@ export async function fetchUserPosts(authorId: string): Promise<PostItem[]> {
       collection(db, path),
       where('visibility', '==', 'public'),
       where('authorId', '==', authorId),
-      limit(30),
+      limit(200),
     );
     const snap = await getDocs(q);
     return snap.docs
@@ -488,7 +490,7 @@ export async function fetchUserChats(uid: string): Promise<GroupChat[]> {
     const q = query(
       collection(db, path),
       where('memberIds', 'array-contains', uid),
-      limit(30),
+      limit(200),
     );
     const snap = await getDocs(q);
     return snap.docs
@@ -568,7 +570,7 @@ export function subscribeToChatMessages(
   const q = query(
     collection(db, 'chats', chatId, 'messages'),
     orderBy('createdAt', 'asc'),
-    limit(100),
+    limitToLast(100),
   );
   return onSnapshot(
     q,
@@ -654,11 +656,24 @@ export async function cleanupExpiredStories(
   );
 }
 
+// Süresi dolmamış hikâyeleri sunucuda filtreler. Dizin henüz yayınlanmadıysa eski sorguya döner.
+async function getStoryDocs(...constraints: QueryConstraint[]) {
+  const stories = collection(db, 'stories');
+  // 5 dakikalık pay: cihaz saati geri kalsa bile sorgu güvenlik kuralıyla uyumlu kalır.
+  const minExpiry = Timestamp.fromMillis(Date.now() + 5 * 60 * 1000);
+  try {
+    return await getDocs(
+      query(stories, ...constraints, where('expiresAt', '>', minExpiry), limit(60)),
+    );
+  } catch {
+    return await getDocs(query(stories, ...constraints, limit(200)));
+  }
+}
+
 export async function fetchPublicStories(): Promise<StoryItem[]> {
   const path = 'stories';
   try {
-    const q = query(collection(db, path), where('visibility', '==', 'public'), limit(60));
-    const snap = await getDocs(q);
+    const snap = await getStoryDocs(where('visibility', '==', 'public'));
     const now = Date.now();
     return snap.docs
       .map((d) => d.data() as StoryItem)
@@ -672,13 +687,10 @@ export async function fetchPublicStories(): Promise<StoryItem[]> {
 export async function fetchFriendsStories(uid: string): Promise<StoryItem[]> {
   const path = 'stories';
   try {
-    const q = query(
-      collection(db, path),
+    const snap = await getStoryDocs(
       where('visibility', '==', 'friends'),
       where('allowedViewerIds', 'array-contains', uid),
-      limit(60),
     );
-    const snap = await getDocs(q);
     const now = Date.now();
     return snap.docs
       .map((d) => d.data() as StoryItem)
@@ -692,13 +704,10 @@ export async function fetchFriendsStories(uid: string): Promise<StoryItem[]> {
 export async function fetchCloseFriendsStories(uid: string): Promise<StoryItem[]> {
   const path = 'stories';
   try {
-    const q = query(
-      collection(db, path),
+    const snap = await getStoryDocs(
       where('visibility', '==', 'close_friends'),
       where('allowedViewerIds', 'array-contains', uid),
-      limit(60),
     );
-    const snap = await getDocs(q);
     const now = Date.now();
     return snap.docs
       .map((d) => d.data() as StoryItem)
@@ -925,6 +934,25 @@ export async function fetchFollowerRelations(uid: string): Promise<FollowRelatio
   }
 }
 
+// Takip ilişkisi bitince kişiyi "yalnızca arkadaşlar" hikâyelerinin izin listesinden çıkarır.
+async function revokeFriendStoryAccess(authorId: string, viewerId: string): Promise<void> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'stories'), where('authorId', '==', authorId), limit(200)),
+    );
+    await Promise.allSettled(
+      snap.docs
+        .filter((d) => {
+          const story = d.data() as StoryItem;
+          return story.visibility === 'friends' && story.allowedViewerIds?.includes(viewerId);
+        })
+        .map((d) => updateDoc(d.ref, { allowedViewerIds: arrayRemove(viewerId) })),
+    );
+  } catch {
+    // Takip işlemi tamamlandı; hikâye temizliği başarısız olsa da akış bozulmasın.
+  }
+}
+
 export async function followMember(
   followerId: string,
   followingId: string,
@@ -955,6 +983,7 @@ export async function unfollowMember(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+  await revokeFriendStoryAccess(followerId, followingId);
 }
 
 export async function removeFollower(
@@ -969,6 +998,7 @@ export async function removeFollower(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+  await revokeFriendStoryAccess(currentUid, followerUid);
 }
 
 export async function getOrCreateDirectChat(

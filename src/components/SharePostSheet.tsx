@@ -79,13 +79,13 @@ export function SharePostSheet({
   }, [currentUser.uid]);
 
   const filteredMembers = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLocaleLowerCase('tr-TR');
     if (!q) return members.slice(0, 14);
     return members
       .filter(
         (m) =>
-          m.displayName.toLowerCase().includes(q) ||
-          m.username.toLowerCase().includes(q),
+          m.displayName.toLocaleLowerCase('tr-TR').includes(q) ||
+          m.username.toLocaleLowerCase('tr-TR').includes(q),
       )
       .slice(0, 14);
   }, [members, search]);

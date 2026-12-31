@@ -287,7 +287,7 @@ export function ActivityView({
 
   const viewingStories = viewingAuthorId ? storiesByAuthor.get(viewingAuthorId) ?? [] : [];
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const normalizedQuery = searchQuery.trim().toLocaleLowerCase('tr-TR');
 
   const chatPrefsMap = useMemo(
     () => loadAllChatPrefs(profile.uid),
@@ -298,9 +298,9 @@ export function ActivityView({
     const base = !normalizedQuery
       ? chats
       : chats.filter((c) => {
-          if (c.name.toLowerCase().includes(normalizedQuery)) return true;
+          if (c.name.toLocaleLowerCase('tr-TR').includes(normalizedQuery)) return true;
           if (chatPrefsMap[c.id]?.blocked) return false;
-          return c.lastMessageText.toLowerCase().includes(normalizedQuery);
+          return c.lastMessageText.toLocaleLowerCase('tr-TR').includes(normalizedQuery);
         });
     return [...base].sort((a, b) => {
       const aPinned = chatPrefsMap[a.id]?.pinned ? 1 : 0;
@@ -314,8 +314,8 @@ export function ActivityView({
     if (!normalizedQuery) return likedPosts;
     return likedPosts.filter(
       (p) =>
-        p.content.toLowerCase().includes(normalizedQuery) ||
-        p.category.toLowerCase().includes(normalizedQuery),
+        p.content.toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
+        p.category.toLocaleLowerCase('tr-TR').includes(normalizedQuery),
     );
   }, [likedPosts, normalizedQuery]);
 
@@ -323,9 +323,9 @@ export function ActivityView({
     if (!normalizedQuery) return members;
     return members.filter(
       (m) =>
-        m.displayName.toLowerCase().includes(normalizedQuery) ||
-        m.username.toLowerCase().includes(normalizedQuery) ||
-        m.bio.toLowerCase().includes(normalizedQuery),
+        m.displayName.toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
+        m.username.toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
+        m.bio.toLocaleLowerCase('tr-TR').includes(normalizedQuery),
     );
   }, [members, normalizedQuery]);
 
@@ -333,10 +333,10 @@ export function ActivityView({
     if (!normalizedQuery) return publicPosts;
     return publicPosts.filter(
       (p) =>
-        p.authorName.toLowerCase().includes(normalizedQuery) ||
-        p.authorUsername.toLowerCase().includes(normalizedQuery) ||
-        p.content.toLowerCase().includes(normalizedQuery) ||
-        p.category.toLowerCase().includes(normalizedQuery),
+        p.authorName.toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
+        p.authorUsername.toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
+        p.content.toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
+        p.category.toLocaleLowerCase('tr-TR').includes(normalizedQuery),
     );
   }, [publicPosts, normalizedQuery]);
 

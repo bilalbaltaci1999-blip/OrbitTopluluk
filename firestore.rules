@@ -600,8 +600,9 @@ service cloud.firestore {
         );
       allow list: if isVerified() &&
         (
-          resource.data.visibility == 'public' ||
           resource.data.authorId == request.auth.uid ||
+          (resource.data.expiresAt > request.time && (
+          resource.data.visibility == 'public' ||
           (
             resource.data.visibility == 'friends' &&
             'allowedViewerIds' in resource.data &&
@@ -612,16 +613,16 @@ service cloud.firestore {
             'allowedViewerIds' in resource.data &&
             request.auth.uid in resource.data.allowedViewerIds
           )
+          ))
         );
       allow create: if isVerified() &&
         isValidId(storyId) &&
         isValidStory(incoming(), storyId) &&
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time &&
-        (!('expiresAt' in incoming()) || (
-          incoming().expiresAt > request.time + duration.value(23, 'h') &&
-          incoming().expiresAt <= request.time + duration.value(25, 'h')
-        )) &&
+        'expiresAt' in incoming() &&
+        incoming().expiresAt > request.time + duration.value(23, 'h') &&
+        incoming().expiresAt <= request.time + duration.value(25, 'h') &&
         (
           incoming().visibility in ['friends', 'close_friends'] ||
           !('allowedViewerIds' in incoming()) ||
@@ -715,6 +716,7 @@ service cloud.firestore {
         isValidProfileView(incoming(), viewId) &&
         incoming().viewerId == request.auth.uid &&
         incoming().viewedAt == request.time &&
+        get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.get('profileViewsEnabled', true) != false &&
         exists(/databases/$(database)/documents/profiles/$(incoming().targetUid)) &&
         exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
         incoming().viewerUsername == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username &&
@@ -727,6 +729,7 @@ service cloud.firestore {
         incoming().viewerId == existing().viewerId &&
         incoming().targetUid == existing().targetUid &&
         incoming().viewedAt == request.time &&
+        get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.get('profileViewsEnabled', true) != false &&
         incoming().diff(existing()).affectedKeys().hasOnly(['viewerName', 'viewerUsername', 'viewerPhotoURL', 'viewedAt']) &&
         exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
         incoming().viewerUsername == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username &&

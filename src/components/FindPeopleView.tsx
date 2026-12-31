@@ -131,13 +131,13 @@ export function FindPeopleView({
   }, [posts]);
 
   const suggestedAccounts = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLocaleLowerCase('tr-TR');
     const base = members.filter((m) => {
       if (dismissedIds.has(m.uid)) return false;
       if (q) {
         return (
-          m.displayName.toLowerCase().includes(q) ||
-          m.username.toLowerCase().includes(q)
+          m.displayName.toLocaleLowerCase('tr-TR').includes(q) ||
+          m.username.toLocaleLowerCase('tr-TR').includes(q)
         );
       }
       return !followingIds.has(m.uid);

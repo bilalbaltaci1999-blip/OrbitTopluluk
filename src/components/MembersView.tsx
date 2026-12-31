@@ -40,11 +40,11 @@ export function MembersView({ currentUserId }: { currentUserId: string }) {
   }, [retryTick]);
 
   const filtered = members.filter((m) => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLocaleLowerCase('tr-TR');
     if (!q) return true;
     return (
-      m.displayName.toLowerCase().includes(q) ||
-      m.username.toLowerCase().includes(q)
+      m.displayName.toLocaleLowerCase('tr-TR').includes(q) ||
+      m.username.toLocaleLowerCase('tr-TR').includes(q)
     );
   });
 

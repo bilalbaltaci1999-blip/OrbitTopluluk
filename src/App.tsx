@@ -388,6 +388,7 @@ export default function App() {
                         ? {
                             ...item,
                             authorName: next.displayName,
+                            authorUsername: next.username,
                             authorPhotoURL: next.photoURL,
                           }
                         : item,
