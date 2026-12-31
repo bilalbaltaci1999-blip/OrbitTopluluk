@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Calendar,
+  Ban,
+  BellOff,
   ChevronRight,
   Heart,
   Inbox,
-  Loader2,
   MessageSquare,
   MessageSquarePlus,
   Pin,
@@ -24,7 +24,6 @@ import {
 } from '../lib/expiration';
 import {
   cleanupExpiredStories,
-  createGroupChat,
   fetchCloseFriendsStories,
   fetchFollowerRelations,
   fetchFollowingRelations,
@@ -42,6 +41,7 @@ import { CreateGroupChatView } from './CreateGroupChatView';
 import { GroupChatView } from './GroupChatView';
 import { StoryComposerModal } from './StoryComposerModal';
 import { StoryViewerModal } from './StoryViewerModal';
+import { UserProfileView } from './UserProfileView';
 
 type InboxFilter = 'all' | 'groups' | 'likes' | 'members' | 'updates';
 
@@ -63,14 +63,6 @@ function formatRelativeTime(ms?: number): string {
   const diffDay = Math.floor(diffHr / 24);
   if (diffDay < 30) return `${diffDay} g`;
   return new Date(ms).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
-}
-
-function formatJoinedDate(member: PublicProfile): string {
-  if (!member.createdAt?.toDate) return 'Yeni üye';
-  return member.createdAt.toDate().toLocaleDateString('tr-TR', {
-    month: 'long',
-    year: 'numeric',
-  });
 }
 
 function SectionHeading({
@@ -133,7 +125,6 @@ export function ActivityView({
   const [selectedChat, setSelectedChat] = useState<GroupChat | null>(null);
   const [prefsRevision, setPrefsRevision] = useState(0);
   const [selectedMember, setSelectedMember] = useState<PublicProfile | null>(null);
-  const [startingDirectChat, setStartingDirectChat] = useState(false);
   const [storyComposerOpen, setStoryComposerOpen] = useState(false);
   const [viewingAuthorId, setViewingAuthorId] = useState<string | null>(null);
 
@@ -255,11 +246,11 @@ export function ActivityView({
   }, [stories, profile.uid]);
 
   useEffect(() => {
-    onChatOpenChange?.(Boolean(selectedChat || creatingGroup));
+    onChatOpenChange?.(Boolean(selectedChat || creatingGroup || selectedMember));
     return () => {
       onChatOpenChange?.(false);
     };
-  }, [selectedChat, creatingGroup, onChatOpenChange]);
+  }, [selectedChat, creatingGroup, selectedMember, onChatOpenChange]);
 
   const likedPosts = useMemo(
     () => myPosts.filter((p) => p.likesCount > 0),
@@ -346,37 +337,11 @@ export function ActivityView({
     filteredMembers.length +
     filteredUpdates.length;
 
-  const handleStartDirectChat = async (member: PublicProfile) => {
-    if (startingDirectChat) return;
-    const existing = chats.find(
-      (c) =>
-        c.memberIds.length === 2 &&
-        c.memberIds.includes(profile.uid) &&
-        c.memberIds.includes(member.uid),
-    );
-    if (existing) {
-      setSelectedMember(null);
-      setSelectedChat(existing);
-      return;
-    }
-
-    setStartingDirectChat(true);
-    try {
-      const created = await createGroupChat({
-        creator: profile,
-        selectedMembers: [member],
-        customName: member.displayName,
-      });
-      setChats((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
-      setSelectedMember(null);
-      setSelectedChat(created);
-    } catch {
-      setLoadError('Sohbet başlatılamadı. Lütfen tekrar deneyin.');
-      setSelectedMember(null);
-    } finally {
-      setStartingDirectChat(false);
-    }
-  };
+  const memberById = useMemo(() => {
+    const map = new Map<string, PublicProfile>();
+    for (const m of members) map.set(m.uid, m);
+    return map;
+  }, [members]);
 
   if (selectedChat) {
     return (
@@ -440,6 +405,11 @@ export function ActivityView({
 
   const renderChatRow = (chat: GroupChat) => {
     const isLastMine = chat.lastMessageSenderId === profile.uid;
+    const prefs = chatPrefsMap[chat.id];
+    const directPartner =
+      chat.memberIds.length === 2
+        ? memberById.get(chat.memberIds.find((id) => id !== profile.uid) ?? '') ?? null
+        : null;
     return (
       <button
         key={`chat-${chat.id}`}
@@ -448,27 +418,33 @@ export function ActivityView({
         className="w-full px-4 py-3 flex items-center gap-3.5 hover:bg-[#FAFAFC] transition-colors text-left cursor-pointer"
       >
         <div className="relative shrink-0">
-          <div className="w-12 h-12 rounded-full bg-[#EFECFB] text-[#34237A] flex items-center justify-center">
-            <Users className="w-5 h-5" />
-          </div>
-          <span className="absolute -bottom-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white border border-[#E6E6EE] text-[10px] font-semibold text-[#34237A] flex items-center justify-center tabular-nums">
-            {chat.memberIds.length}
-          </span>
+          {directPartner ? (
+            <Avatar name={directPartner.displayName} src={directPartner.photoURL} size="md" />
+          ) : (
+            <div className="w-12 h-12 rounded-full bg-[#EFECFB] text-[#34237A] flex items-center justify-center">
+              <Users className="w-5 h-5" />
+            </div>
+          )}
+          {!directPartner && (
+            <span className="absolute -bottom-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white border border-[#E6E6EE] text-[10px] font-semibold text-[#34237A] flex items-center justify-center tabular-nums">
+              {chat.memberIds.length}
+            </span>
+          )}
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[14px] font-semibold text-[#1E1B2E] truncate flex items-center gap-1.5">
               <span className="truncate">{chat.name}</span>
-              {chatPrefsMap[chat.id]?.pinned && (
-                <Pin className="w-3 h-3 text-[#7C5CFF] shrink-0" />
-              )}
+              {prefs?.pinned && <Pin className="w-3 h-3 text-[#7C5CFF] shrink-0" />}
+              {prefs?.muteMessages && <BellOff className="w-3 h-3 text-[#8A889E] shrink-0" />}
+              {prefs?.blocked && <Ban className="w-3 h-3 text-red-500 shrink-0" />}
             </p>
             <span className="text-[11px] text-[#8A889E] shrink-0 tabular-nums">
               {formatRelativeTime(chat.updatedAt?.toMillis?.())}
             </span>
           </div>
           <p className="text-[13px] text-[#6B6880] truncate mt-0.5">
-            {chatPrefsMap[chat.id]?.blocked
+            {prefs?.blocked
               ? 'Engellenmiş sohbet'
               : chat.lastMessageText
                 ? `${isLastMine ? 'Sen: ' : ''}${
@@ -476,7 +452,9 @@ export function ActivityView({
                       ? 'Fotoğraf'
                       : chat.lastMessageText
                   }`
-                : `${chat.memberIds.length} üye · Sohbeti başlat`}
+                : directPartner
+                  ? 'Sohbeti başlat'
+                  : `${chat.memberIds.length} üye · Sohbeti başlat`}
           </p>
         </div>
         <ChevronRight className="w-4 h-4 text-[#C2C0D0] shrink-0" />
@@ -1048,86 +1026,15 @@ export function ActivityView({
         </div>
       )}
 
-      {/* Member Quick Detail Sheet / Modal */}
+      {/* Full Public User Profile Modal */}
       {selectedMember && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[#1B1345]/45 backdrop-blur-[2px]"
-          onClick={() => !startingDirectChat && setSelectedMember(null)}
-        >
-          <div
-            className="w-full sm:max-w-[380px] bg-white rounded-t-2xl sm:rounded-2xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 shadow-xl border-t sm:border border-[#E6E6EE]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sm:hidden w-10 h-1 bg-[#D4D3E3] rounded-full mx-auto mb-4" />
-            <div className="flex items-start justify-between gap-3 mb-4">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <Avatar
-                  name={selectedMember.displayName}
-                  src={selectedMember.photoURL}
-                  size="lg"
-                />
-                <div className="min-w-0">
-                  <h3 className="font-display text-lg font-semibold text-[#1E1B2E] truncate">
-                    {selectedMember.displayName}
-                  </h3>
-                  <p className="text-xs font-mono text-[#7B7891] truncate">
-                    @{selectedMember.username}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedMember(null)}
-                aria-label="Kapat"
-                className="w-8 h-8 flex items-center justify-center text-[#6B6880] hover:text-[#1E1B2E] rounded-lg cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {selectedMember.bio && (
-              <p className="text-[13px] text-[#4E4B63] leading-relaxed mb-4">
-                {selectedMember.bio}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#6B6880] pb-5 border-b border-[#F0F0F5]">
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5" />
-                {formatJoinedDate(selectedMember)}
-              </span>
-              <span className="tabular-nums font-medium text-[#1E1B2E]">
-                {Math.max(0, selectedMember.postsCount)} gönderi
-              </span>
-            </div>
-
-            <div className="mt-5 flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleStartDirectChat(selectedMember)}
-                disabled={startingDirectChat}
-                className="flex-1 h-11 rounded-xl bg-[#34237A] hover:bg-[#291A63] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
-              >
-                {startingDirectChat ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <MessageSquare className="w-4 h-4" />
-                )}
-                Sohbet başlat
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedMember(null);
-                  onGoToMembers();
-                }}
-                className="h-11 px-4 rounded-xl bg-[#F5F5F9] hover:bg-[#EBEBF2] text-[#1E1B2E] text-sm font-medium transition-colors cursor-pointer"
-              >
-                Keşfet
-              </button>
-            </div>
-          </div>
-        </div>
+        <UserProfileView
+          currentUser={profile}
+          targetUser={selectedMember}
+          members={members}
+          onOpenFindPeople={onGoToMembers}
+          onClose={() => setSelectedMember(null)}
+        />
       )}
 
       {/* Story Composer Modal (Hikâyeye Ekle) */}

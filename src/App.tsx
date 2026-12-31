@@ -26,7 +26,6 @@ import { ProfileView } from './components/ProfileView';
 import { MembersView } from './components/MembersView';
 import { ActivityView } from './components/ActivityView';
 import { MobileBottomNav } from './components/MobileBottomNav';
-import { Avatar } from './components/Avatar';
 import { VerticalFeedView, type FeedScope } from './components/VerticalFeedView';
 
 export default function App() {
@@ -288,7 +287,7 @@ export default function App() {
       <main
         className={
           isVerticalFeed
-            ? 'w-full max-w-[1120px] mx-auto flex-1 px-0 pt-0 lg:px-6 lg:pt-5'
+            ? 'w-full max-w-[540px] mx-auto flex-1 px-0 pt-0 lg:px-4 lg:pt-5'
             : activeView === 'profile'
               ? 'w-full flex-1'
               : 'w-full max-w-[720px] mx-auto px-4 sm:px-6 pt-6 flex-1'
@@ -296,50 +295,11 @@ export default function App() {
       >
         <div
           className={
-            isVerticalFeed
-              ? 'grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-7 items-start'
-              : activeView === 'profile'
-                ? 'w-full'
-                : 'w-full space-y-5'
+            isVerticalFeed || activeView === 'profile'
+              ? 'w-full'
+              : 'w-full space-y-5'
           }
         >
-          {/* Desktop profile summary rail on home feed */}
-          {isVerticalFeed && (
-            <aside className="hidden lg:block sticky top-5">
-              <div className="bg-white border border-[#E6E6EE] rounded-2xl p-6">
-                <div className="flex items-center gap-3 mb-4">
-                  <Avatar name={profile.displayName} src={profile.photoURL} size="lg" />
-                  <div className="min-w-0">
-                    <h2 className="font-display text-base font-semibold text-[#1E1B2E] truncate">
-                      {profile.displayName}
-                    </h2>
-                    <p className="text-xs font-mono text-[#7B7891] truncate">
-                      @{profile.username}
-                    </p>
-                  </div>
-                </div>
-                {profile.bio && (
-                  <p className="text-[13px] text-[#4E4B63] leading-relaxed mb-4 break-words">
-                    {profile.bio}
-                  </p>
-                )}
-                <div className="pt-4 border-t border-[#EBEBF2] flex items-center justify-between text-xs text-[#6B6880]">
-                  <span>Paylaşım</span>
-                  <span className="font-semibold text-[#1E1B2E] tabular-nums">
-                    {Math.max(0, profile.postsCount)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('profile')}
-                  className="w-full h-9 mt-4 px-3 text-xs font-medium text-[#34237A] bg-[#F3F1FA] hover:bg-[#E7E3F5] rounded-xl transition-colors cursor-pointer"
-                >
-                  Profili Görüntüle
-                </button>
-              </div>
-            </aside>
-          )}
-
           {/* Center workspace column */}
           <div className={isVerticalFeed ? 'w-full lg:max-w-[500px] lg:mx-auto' : 'w-full'}>
             {activeView === 'feed' && (
@@ -364,7 +324,9 @@ export default function App() {
               />
             )}
 
-            {activeView === 'members' && <MembersView currentUserId={profile.uid} />}
+            {activeView === 'members' && (
+              <MembersView profile={profile} onChatOpenChange={setChatOpen} />
+            )}
 
             {activeView === 'activity' && (
               <ActivityView

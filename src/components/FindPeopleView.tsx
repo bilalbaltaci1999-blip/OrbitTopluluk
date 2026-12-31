@@ -28,6 +28,8 @@ import {
 } from '../services/socialService';
 import { Avatar } from './Avatar';
 import { ProfileQrModal } from './ProfileQrModal';
+import { QrScannerView } from './QrScannerView';
+import { UserProfileView } from './UserProfileView';
 
 interface FindPeopleViewProps {
   profile: PublicProfile;
@@ -59,7 +61,9 @@ export function FindPeopleView({
   const [toast, setToast] = useState<string | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
+  const [selectedUser, setSelectedUser] = useState<PublicProfile | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const suggestedSectionRef = useRef<HTMLElement>(null);
@@ -79,6 +83,17 @@ export function FindPeopleView({
     const t = window.setTimeout(() => setToast(null), 2400);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (selectedUser || qrOpen || scannerOpen) return;
+      if (selectedPost) setSelectedPost(null);
+      else onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedUser, qrOpen, scannerOpen, selectedPost, onClose]);
 
   useEffect(() => {
     let active = true;
@@ -288,9 +303,9 @@ export function FindPeopleView({
 
           <button
             type="button"
-            onClick={() => setQrOpen(true)}
-            aria-label="QR kodu"
-            title="QR kodu göster"
+            onClick={() => setScannerOpen(true)}
+            aria-label="QR tara"
+            title="QR tara"
             className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
           >
             <ScanLine className="w-[22px] h-[22px]" strokeWidth={2} />
@@ -327,35 +342,40 @@ export function FindPeopleView({
             )}
           </div>
 
-          {/* Quick Action Menu Rows */}
+          {/* Quick Action Menu Rows (Grouped List Card) */}
           {!search.trim() && (
-            <div className="mt-3 space-y-0.5">
-              {quickActions.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={item.onClick}
-                    className="w-full py-2.5 px-1 flex items-center gap-3.5 text-left hover:bg-[#FAFAFC] rounded-2xl transition-colors cursor-pointer"
-                  >
-                    <span
-                      className={`w-12 h-12 rounded-full ${item.bg} text-white flex items-center justify-center shrink-0`}
+            <div className="mt-4">
+              <p className="px-1.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-[#7B7891]">
+                Keşfet ve paylaş
+              </p>
+              <div className="bg-white border border-[#E8E8F0] rounded-2xl divide-y divide-[#F2F2F6] overflow-hidden">
+                {quickActions.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className="w-full py-3 px-3.5 flex items-center gap-3.5 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
                     >
-                      <Icon className="w-[22px] h-[22px]" strokeWidth={2.1} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[15.5px] font-bold text-[#12101A] leading-snug">
-                        {item.title}
-                      </p>
-                      <p className="text-[13px] text-[#7B7891] leading-snug mt-0.5">
-                        {item.subtitle}
-                      </p>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0" strokeWidth={2} />
-                  </button>
-                );
-              })}
+                      <span
+                        className={`w-11 h-11 rounded-2xl ${item.bg} text-white flex items-center justify-center shrink-0 shadow-xs`}
+                      >
+                        <Icon className="w-[20px] h-[20px]" strokeWidth={2.1} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[15px] font-semibold text-[#12101A] leading-snug">
+                          {item.title}
+                        </p>
+                        <p className="text-[12.5px] text-[#7B7891] leading-snug mt-0.5 truncate">
+                          {item.subtitle}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" strokeWidth={2} />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -369,21 +389,31 @@ export function FindPeopleView({
 
           {/* Suggested Accounts Section */}
           <section ref={suggestedSectionRef} className="mt-6">
-            <div className="flex items-center gap-1.5 mb-3 relative">
-              <h2 className="text-[15px] font-bold text-[#12101A]">
-                {search.trim() ? 'Arama sonuçları' : 'Önerilen hesaplar'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setInfoOpen((prev) => !prev)}
-                aria-label="Öneriler hakkında bilgi"
-                className="text-[#8A889E] hover:text-[#12101A] cursor-pointer"
-              >
-                <Info className="w-4 h-4" />
-              </button>
+            <div className="mb-3">
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-[15px] font-bold text-[#12101A]">
+                  {search.trim() ? 'Arama sonuçları' : 'Önerilen hesaplar'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen((prev) => !prev)}
+                  aria-label="Öneriler hakkında bilgi"
+                  className="text-[#8A889E] hover:text-[#12101A] cursor-pointer"
+                >
+                  <Info className="w-4 h-4" />
+                </button>
+              </div>
               {infoOpen && (
-                <div className="ml-2 px-3 py-1.5 rounded-lg bg-[#12101A] text-white text-[11.5px] font-medium">
-                  Henüz takip etmediğiniz doğrulanmış topluluk üyeleri listelenir.
+                <div className="mt-2 px-3 py-2 rounded-xl bg-[#F4F4F7] border border-[#E8E8F0] text-[#4E4B63] text-[12px] font-medium flex items-center justify-between gap-2">
+                  <span>Henüz takip etmediğiniz doğrulanmış topluluk üyeleri listelenir.</span>
+                  <button
+                    type="button"
+                    onClick={() => setInfoOpen(false)}
+                    aria-label="Bilgiyi kapat"
+                    className="text-[#8A889E] hover:text-[#12101A] cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               )}
             </div>
@@ -410,29 +440,35 @@ export function FindPeopleView({
                   return (
                     <div key={member.uid} className="space-y-3">
                       <div className="flex items-center gap-3">
-                        <div className="shrink-0 p-[2px] rounded-full bg-gradient-to-tr from-[#25F4EE] to-[#0E9FA5]">
-                          <div className="p-[2px] bg-white rounded-full">
-                            <Avatar
-                              name={member.displayName}
-                              src={member.photoURL}
-                              size="md"
-                            />
+                        <button
+                          type="button"
+                          onClick={() => setSelectedUser(member)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className="shrink-0 p-[2px] rounded-full bg-gradient-to-tr from-[#25F4EE] to-[#0E9FA5]">
+                            <div className="p-[2px] bg-white rounded-full">
+                              <Avatar
+                                name={member.displayName}
+                                src={member.photoURL}
+                                size="md"
+                              />
+                            </div>
                           </div>
-                        </div>
 
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[15.5px] font-bold text-[#12101A] truncate leading-snug">
-                            {member.displayName}
-                          </p>
-                          <p className="text-[13px] text-[#7B7891] truncate leading-snug">
-                            @{member.username}
-                          </p>
-                          <p className="text-[12.5px] text-[#7B7891] truncate leading-snug mt-0.5">
-                            {isFollower
-                              ? 'Sizi takip ediyor'
-                              : member.bio || `${Math.max(0, member.postsCount)} gönderi`}
-                          </p>
-                        </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[15.5px] font-bold text-[#12101A] truncate leading-snug">
+                              {member.displayName}
+                            </p>
+                            <p className="text-[13px] text-[#7B7891] truncate leading-snug">
+                              @{member.username}
+                            </p>
+                            <p className="text-[12.5px] text-[#7B7891] truncate leading-snug mt-0.5">
+                              {isFollower
+                                ? 'Sizi takip ediyor'
+                                : member.bio || `${Math.max(0, member.postsCount)} gönderi`}
+                            </p>
+                          </div>
+                        </button>
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
@@ -513,6 +549,46 @@ export function FindPeopleView({
       {/* Full-Screen Glowing Profile QR Code Modal */}
       {qrOpen && (
         <ProfileQrModal profile={profile} onClose={() => setQrOpen(false)} />
+      )}
+
+      {/* Live QR Scanner View */}
+      {scannerOpen && (
+        <QrScannerView
+          profile={profile}
+          onClose={() => setScannerOpen(false)}
+          onOpenMyQr={() => {
+            setScannerOpen(false);
+            setQrOpen(true);
+          }}
+        />
+      )}
+
+      {/* Public User Profile Modal */}
+      {selectedUser && (
+        <UserProfileView
+          currentUser={profile}
+          targetUser={selectedUser}
+          members={members}
+          initialFollowing={following}
+          initialFollowers={followers}
+          isFollowingOverride={followingIds.has(selectedUser.uid)}
+          onFollowStateChanged={(targetUid, nextFol) => {
+            const nextFollowing: FollowRelation[] = nextFol
+              ? [
+                  {
+                    id: `${profile.uid}_${targetUid}`,
+                    followerId: profile.uid,
+                    followingId: targetUid,
+                    createdAt: Timestamp.now(),
+                  },
+                  ...following.filter((r) => r.followingId !== targetUid),
+                ]
+              : following.filter((r) => r.followingId !== targetUid);
+            setFollowing(nextFollowing);
+            onRelationsChanged(nextFollowing, followers);
+          }}
+          onClose={() => setSelectedUser(null)}
+        />
       )}
 
       {/* Post Preview Modal */}

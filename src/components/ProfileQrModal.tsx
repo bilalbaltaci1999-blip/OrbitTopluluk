@@ -8,6 +8,7 @@ import {
   Link2,
   ScanLine,
   Share,
+  X,
 } from 'lucide-react';
 import type { PublicProfile } from '../types';
 import { Avatar } from './Avatar';
@@ -436,40 +437,100 @@ export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
         </p>
       </footer>
 
-      {/* Options Sheet (from top-right ScanLine icon) */}
+      {/* Options Sheet */}
       {optionsOpen && (
         <div
           onClick={(e) => {
             e.stopPropagation();
             setOptionsOpen(false);
           }}
-          className="fixed inset-0 z-[80] bg-black/45 flex items-end cursor-default"
+          className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center sm:p-4 cursor-default"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[520px] mx-auto bg-white rounded-t-2xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl space-y-1"
+            className="w-full max-w-[460px] mx-auto bg-[#F5F5F8] rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl max-h-[85dvh] overflow-y-auto"
           >
-            <div className="w-10 h-1 rounded-full bg-[#D9D9E3] mx-auto mb-3" />
-            <button
-              type="button"
-              onClick={handleDownloadPng}
-              className="w-full py-3 px-2.5 flex items-center gap-3 text-[14.5px] font-medium text-[#12101A] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              QR kodunu görsel olarak indir
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCopyHandle()}
-              className="w-full py-3 px-2.5 flex items-center gap-3 text-[14.5px] font-medium text-[#12101A] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
-            >
-              {copiedHandle ? (
-                <Check className="w-4 h-4 text-[#0E9FA5]" />
-              ) : (
-                <Copy className="w-4 h-4" />
-              )}
-              {copiedHandle ? 'Kullanıcı adı kopyalandı' : `@${profile.username} kopyala`}
-            </button>
+            <div className="sm:hidden w-10 h-1 rounded-full bg-[#CFCFD9] mx-auto mb-3" />
+            <div className="flex items-center justify-between px-1 mb-3">
+              <div>
+                <h3 className="text-[16px] font-bold text-[#12101A]">QR Seçenekleri</h3>
+                <p className="text-[12px] text-[#7B7891]">@{profile.username}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOptionsOpen(false)}
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-full bg-white hover:bg-[#EBEBF2] flex items-center justify-center text-[#5A576C] cursor-pointer shadow-xs"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#EAEAF1] divide-y divide-[#F2F2F6] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  setOptionsOpen(false);
+                  handleDownloadPng();
+                }}
+                className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+              >
+                <span className="w-9 h-9 rounded-xl bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+                  <Download className="w-[18px] h-[18px]" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                    Görsel olarak indir
+                  </p>
+                  <p className="text-[12px] text-[#7B7891] truncate">
+                    PNG formatında cihazına kaydet
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleCopyHandle()}
+                className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+              >
+                <span className="w-9 h-9 rounded-xl bg-[#E8F7F7] text-[#0E9FA5] flex items-center justify-center shrink-0">
+                  {copiedHandle ? (
+                    <Check className="w-[18px] h-[18px]" />
+                  ) : (
+                    <Copy className="w-[18px] h-[18px]" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                    {copiedHandle ? 'Kullanıcı adı kopyalandı' : 'Kullanıcı adını kopyala'}
+                  </p>
+                  <p className="text-[12px] text-[#7B7891] font-mono truncate">
+                    @{profile.username}
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOptionsOpen(false);
+                  setScannerOpen(true);
+                }}
+                className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+              >
+                <span className="w-9 h-9 rounded-xl bg-[#FFF1EB] text-[#E56B2E] flex items-center justify-center shrink-0">
+                  <ScanLine className="w-[18px] h-[18px]" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                    Kamerayla QR tara
+                  </p>
+                  <p className="text-[12px] text-[#7B7891] truncate">
+                    Başka bir üyenin kodunu okut
+                  </p>
+                </div>
+              </button>
+            </div>
           </div>
         </div>
       )}

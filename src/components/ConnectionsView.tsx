@@ -5,7 +5,9 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  ChevronRight,
   Loader2,
+  MessageSquare,
   MoreHorizontal,
   Search,
   UserMinus,
@@ -28,6 +30,7 @@ import {
 } from '../services/socialService';
 import { Avatar } from './Avatar';
 import { GroupChatView } from './GroupChatView';
+import { UserProfileView } from './UserProfileView';
 
 export type ConnectionsTab = 'following' | 'followers' | 'friends' | 'suggested';
 type SortOption = 'default' | 'newest' | 'name';
@@ -99,6 +102,24 @@ export function ConnectionsView({
     if (!previewMember || previewMember.uid === profile.uid) return;
     void recordProfileView(profile, previewMember.uid);
   }, [previewMember, profile]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (activeChat || previewMember) return;
+      if (menuMember) {
+        setMenuMember(null);
+        return;
+      }
+      if (sortMenuOpen) {
+        setSortMenuOpen(false);
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeChat, previewMember, menuMember, sortMenuOpen, onClose]);
 
   useEffect(() => {
     let active = true;
@@ -858,129 +879,192 @@ export function ConnectionsView({
         </div>
       )}
 
-      {/* Three-Dot Action Sheet */}
+      {/* Three-Dot Action Sheet (Grouped List) */}
       {menuMember && (
         <div
-          className="fixed inset-0 z-[60] bg-black/45 flex items-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bağlantı seçenekleri"
+          className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center sm:p-4"
           onClick={() => setMenuMember(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[600px] mx-auto bg-white rounded-t-2xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl space-y-1"
+            className="w-full max-w-[460px] mx-auto bg-[#F4F4F7] rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl max-h-[85dvh] overflow-y-auto"
           >
-            <div className="w-10 h-1 rounded-full bg-[#D9D9E3] mx-auto mb-3" />
-            <div className="flex items-center gap-3 px-2 pb-3 border-b border-[#F0F0F5]">
-              <Avatar name={menuMember.displayName} src={menuMember.photoURL} size="sm" />
-              <div className="min-w-0 flex-1">
-                <p className="text-[14.5px] font-semibold text-[#12101A] truncate">
-                  {menuMember.displayName}
-                </p>
-                <p className="text-xs text-[#7B7891] truncate">@{menuMember.username}</p>
+            <div className="sm:hidden w-10 h-1 rounded-full bg-[#CFCFD9] mx-auto mb-3" />
+            <div className="flex items-center justify-between gap-3 px-1 pb-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar name={menuMember.displayName} src={menuMember.photoURL} size="sm" />
+                <div className="min-w-0">
+                  <p className="text-[15px] font-bold text-[#12101A] truncate leading-tight">
+                    {menuMember.displayName}
+                  </p>
+                  <p className="text-[12px] text-[#7B7891] font-mono truncate">
+                    @{menuMember.username}
+                  </p>
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setMenuMember(null)}
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-full bg-white hover:bg-[#EBEBF2] flex items-center justify-center text-[#5A576C] cursor-pointer shadow-xs shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                const target = menuMember;
-                setMenuMember(null);
-                setPreviewMember(target);
-              }}
-              className="w-full py-3 px-2.5 text-left text-[14.5px] font-medium text-[#12101A] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
-            >
-              Profili görüntüle
-            </button>
+            <div className="bg-white rounded-2xl border border-[#E8E8F0] divide-y divide-[#F2F2F6] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = menuMember;
+                  setMenuMember(null);
+                  setPreviewMember(target);
+                }}
+                className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+              >
+                <span className="w-9 h-9 rounded-xl bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+                  <UserPlus className="w-[17px] h-[17px]" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                    Profili görüntüle
+                  </p>
+                  <p className="text-[12px] text-[#7B7891] truncate">
+                    Gönderiler, öne çıkanlar ve ayarlar
+                  </p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+              </button>
 
-            {followingIds.has(menuMember.uid) ? (
               <button
                 type="button"
                 onClick={() => {
                   const target = menuMember;
                   setMenuMember(null);
-                  void handleUnfollow(target);
+                  void getOrCreateDirectChat(profile, target)
+                    .then((chat) => setActiveChat(chat))
+                    .catch(() => setToast('Sohbet başlatılamadı.'));
                 }}
-                className="w-full py-3 px-2.5 flex items-center gap-2.5 text-[14.5px] font-medium text-red-600 hover:bg-red-50 rounded-xl cursor-pointer"
+                className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
               >
-                <UserMinus className="w-4 h-4" />
-                Takibi bırak
+                <span className="w-9 h-9 rounded-xl bg-[#E8F7F7] text-[#0E9FA5] flex items-center justify-center shrink-0">
+                  <MessageSquare className="w-[17px] h-[17px]" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                    Mesaj gönder
+                  </p>
+                  <p className="text-[12px] text-[#7B7891] truncate">
+                    Özel sohbeti aç veya başlat
+                  </p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  const target = menuMember;
-                  setMenuMember(null);
-                  void handleFollow(target);
-                }}
-                className="w-full py-3 px-2.5 flex items-center gap-2.5 text-[14.5px] font-medium text-[#FE2C55] hover:bg-rose-50 rounded-xl cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4" />
-                {followerIds.has(menuMember.uid) ? 'Geri takip et' : 'Takip et'}
-              </button>
-            )}
 
-            {followerIds.has(menuMember.uid) && (
-              <button
-                type="button"
-                onClick={() => {
-                  const target = menuMember;
-                  setMenuMember(null);
-                  void handleRemoveFollower(target);
-                }}
-                className="w-full py-3 px-2.5 flex items-center gap-2.5 text-[14.5px] font-medium text-red-600 hover:bg-red-50 rounded-xl cursor-pointer"
-              >
-                <UserX className="w-4 h-4" />
-                Bu takipçiyi kaldır
-              </button>
-            )}
+              {followingIds.has(menuMember.uid) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = menuMember;
+                    setMenuMember(null);
+                    void handleUnfollow(target);
+                  }}
+                  className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-red-50/70 transition-colors cursor-pointer"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                    <UserMinus className="w-[17px] h-[17px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14.5px] font-semibold text-red-600 leading-snug">
+                      Takibi bırak
+                    </p>
+                    <p className="text-[12px] text-red-500/80 truncate">
+                      Bu kişiyi takip listenizden çıkarın
+                    </p>
+                  </div>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = menuMember;
+                    setMenuMember(null);
+                    void handleFollow(target);
+                  }}
+                  className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-rose-50/70 transition-colors cursor-pointer"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-[#FFF0F3] text-[#FE2C55] flex items-center justify-center shrink-0">
+                    <UserPlus className="w-[17px] h-[17px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14.5px] font-semibold text-[#FE2C55] leading-snug">
+                      {followerIds.has(menuMember.uid) ? 'Geri takip et' : 'Takip et'}
+                    </p>
+                    <p className="text-[12px] text-[#7B7891] truncate">
+                      Paylaşımlarını ve güncellemelerini gör
+                    </p>
+                  </div>
+                </button>
+              )}
+
+              {followerIds.has(menuMember.uid) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = menuMember;
+                    setMenuMember(null);
+                    void handleRemoveFollower(target);
+                  }}
+                  className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-red-50/70 transition-colors cursor-pointer"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                    <UserX className="w-[17px] h-[17px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14.5px] font-semibold text-red-600 leading-snug">
+                      Bu takipçiyi kaldır
+                    </p>
+                    <p className="text-[12px] text-red-500/80 truncate">
+                      Takipçi listenizden çıkarılır
+                    </p>
+                  </div>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Member Mini Profile Preview */}
+      {/* Full Public Profile Modal */}
       {previewMember && (
-        <div
-          className="fixed inset-0 z-[60] bg-black/45 flex items-center justify-center p-4"
-          onClick={() => setPreviewMember(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[340px] bg-white rounded-2xl p-6 text-center shadow-2xl relative"
-          >
-            <button
-              type="button"
-              onClick={() => setPreviewMember(null)}
-              aria-label="Kapat"
-              className="absolute top-3 right-3 w-8 h-8 rounded-full hover:bg-[#F5F5F9] flex items-center justify-center text-[#5A576C] cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <div className="flex justify-center mb-3">
-              <Avatar
-                name={previewMember.displayName}
-                src={previewMember.photoURL}
-                size="lg"
-              />
-            </div>
-            <h2 className="font-display text-lg font-bold text-[#12101A]">
-              {previewMember.displayName}
-            </h2>
-            <p className="text-xs font-mono text-[#7B7891] mt-0.5">
-              @{previewMember.username}
-            </p>
-            {previewMember.bio && (
-              <p className="mt-3 text-[13px] text-[#4E4B63] leading-relaxed">
-                {previewMember.bio}
-              </p>
-            )}
-            <p className="mt-3 text-xs text-[#7B7891] tabular-nums">
-              {Math.max(0, previewMember.postsCount)} gönderi
-            </p>
-            <div className="mt-5 flex justify-center">
-              {renderActionButton(previewMember)}
-            </div>
-          </div>
-        </div>
+        <UserProfileView
+          currentUser={profile}
+          targetUser={previewMember}
+          members={members}
+          initialFollowing={following}
+          initialFollowers={followers}
+          isFollowingOverride={followingIds.has(previewMember.uid)}
+          onFollowStateChanged={(targetUid, nextFol) => {
+            const nextFollowing: FollowRelation[] = nextFol
+              ? [
+                  {
+                    id: `${profile.uid}_${targetUid}`,
+                    followerId: profile.uid,
+                    followingId: targetUid,
+                    createdAt: Timestamp.now(),
+                  },
+                  ...following.filter((r) => r.followingId !== targetUid),
+                ]
+              : following.filter((r) => r.followingId !== targetUid);
+            setFollowing(nextFollowing);
+            onRelationsChanged(nextFollowing, followers);
+          }}
+          onOpenFindPeople={onOpenFindPeople}
+          onClose={() => setPreviewMember(null)}
+        />
       )}
 
       {/* Direct Chat View */}

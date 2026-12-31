@@ -5,6 +5,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  ChevronRight,
   Copy,
   Eye,
   Heart,
@@ -22,6 +23,7 @@ import {
   SlidersHorizontal,
   Trash2,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import type {
@@ -99,6 +101,7 @@ export function ProfileView({
 
   // Quick sheets & modals
   const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -179,6 +182,22 @@ export function ProfileView({
     const t = window.setTimeout(() => setToast(null), 2200);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    if (!menuOpen && !selectedPost && !noteOpen && !sortMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (menuOpen) {
+        setMenuOpen(false);
+        setConfirmSignOut(false);
+      }
+      if (selectedPost) setSelectedPost(null);
+      if (noteOpen) setNoteOpen(false);
+      if (sortMenuOpen) setSortMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen, selectedPost, noteOpen, sortMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -1043,94 +1062,324 @@ export function ProfileView({
         <ProfileQrModal profile={profile} onClose={() => setQrOpen(false)} />
       )}
 
-      {/* Hamburger Menu Sheet (includes Sign Out) */}
+      {/* Hamburger Menu Sheet (Grouped List with Sign-Out Confirmation) */}
       {menuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/45 flex items-end"
-          onClick={() => setMenuOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Profil menüsü"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => {
+            setMenuOpen(false);
+            setConfirmSignOut(false);
+          }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white rounded-t-2xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl space-y-1"
+            className="w-full max-w-[460px] bg-[#F4F4F7] rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl max-h-[88dvh] overflow-y-auto"
           >
-            <div className="w-10 h-1 rounded-full bg-[#D9D9E3] mx-auto mb-3" />
-            <button
-              type="button"
-              onClick={openEditProfile}
-              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
-            >
-              <Pencil className="w-4 h-4" />
-              Profili düzenle
-            </button>
-            <button
-              type="button"
-              onClick={openEditBanner}
-              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
-            >
-              <ImagePlus className="w-4 h-4" />
-              Arka planı değiştir
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                setStoryComposerOpen(true);
-              }}
-              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Hikâyeye ekle
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                setProfileViewsOpen(true);
-              }}
-              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
-            >
-              <Eye className="w-4 h-4" />
-              Profil görüntülemeleri
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                setFindPeopleOpen(true);
-              }}
-              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4" />
-              Kişileri bulun
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                void handleShareProfile();
-              }}
-              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
-            >
-              <Copy className="w-4 h-4" />
-              Profil bağlantısını kopyala
-            </button>
-            <div className="px-2.5 py-2 text-xs text-[#7B7891] space-y-1 border-t border-[#F0F0F5] mt-1 pt-3">
-              <p className="inline-flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5" /> {joinedLabel}
-              </p>
-              {userEmail && <p className="truncate">{userEmail}</p>}
+            <div className="sm:hidden w-10 h-1 rounded-full bg-[#CFCFD9] mx-auto mb-3" />
+
+            {/* Account Header */}
+            <div className="flex items-center justify-between gap-3 px-1 pb-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar name={profile.displayName} src={profile.photoURL} size="md" />
+                <div className="min-w-0">
+                  <p className="font-display text-[15.5px] font-bold text-[#12101A] truncate leading-tight">
+                    {profile.displayName}
+                  </p>
+                  <p className="text-[12.5px] text-[#7B7891] font-mono truncate mt-0.5">
+                    @{profile.username}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setConfirmSignOut(false);
+                }}
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-full bg-white hover:bg-[#EBEBF2] flex items-center justify-center text-[#5A576C] transition-colors cursor-pointer shrink-0 shadow-xs"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                onSignOut();
-              }}
-              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-semibold text-red-600 hover:bg-red-50 rounded-xl cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              Çıkış yap
-            </button>
+
+            <div className="space-y-4">
+              {/* Group 1: Hesap ve Profil */}
+              <div>
+                <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#7B7891]">
+                  Hesap ve profil
+                </p>
+                <div className="bg-white rounded-2xl border border-[#E8E8F0] divide-y divide-[#F2F2F6] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmSignOut(false);
+                      openEditProfile();
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+                      <Pencil className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                        Profili düzenle
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Ad, kullanıcı adı, biyografi ve fotoğraf
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmSignOut(false);
+                      openEditBanner();
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#FFF1EB] text-[#E56B2E] flex items-center justify-center shrink-0">
+                      <ImagePlus className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                        Arka planı değiştir
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Galeriden görsel veya hazır tema seç
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmSignOut(false);
+                      setQrOpen(true);
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#F1F1F5] text-[#1E1B2E] flex items-center justify-center shrink-0">
+                      <QrCode className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                        QR kodum
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Kodunu göster, indir veya başka kod tara
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Group 2: Bağlantılar ve Etkileşim */}
+              <div>
+                <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#7B7891]">
+                  Bağlantılar ve etkileşim
+                </p>
+                <div className="bg-white rounded-2xl border border-[#E8E8F0] divide-y divide-[#F2F2F6] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmSignOut(false);
+                      setConnectionsTab('following');
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#E8F7F7] text-[#0E9FA5] flex items-center justify-center shrink-0">
+                      <Users className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                        Bağlantılar
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate tabular-nums">
+                        {followingRelations.length} takip · {followerRelations.length} takipçi
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmSignOut(false);
+                      setProfileViewsOpen(true);
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#EEF2FF] text-[#3B5BDB] flex items-center justify-center shrink-0">
+                      <Eye className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                        Profil görüntülemeleri
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Son 30 günün ziyaretçi geçmişi
+                      </p>
+                    </div>
+                    <span
+                      className={`text-[11px] font-semibold shrink-0 px-2 py-0.5 rounded-md ${
+                        profile.profileViewsEnabled !== false
+                          ? 'bg-[#E6F7F7] text-[#0E8388]'
+                          : 'bg-[#F1F1F4] text-[#7B7891]'
+                      }`}
+                    >
+                      {profile.profileViewsEnabled !== false ? 'Açık' : 'Kapalı'}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmSignOut(false);
+                      setFindPeopleOpen(true);
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#FFF0F3] text-[#FE2C55] flex items-center justify-center shrink-0">
+                      <UserPlus className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                        Kişileri bulun
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Topluluktaki yeni üyeleri keşfet
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmSignOut(false);
+                      setStoryComposerOpen(true);
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#FEF6E6] text-[#D97706] flex items-center justify-center shrink-0">
+                      <Plus className="w-[18px] h-[18px]" strokeWidth={2.3} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                        Hikâyeye ekle
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate tabular-nums">
+                        {myStories.length > 0
+                          ? `${myStories.length} aktif hikâye yayında`
+                          : '24 saat görünür yeni hikâye paylaş'}
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Group 3: Paylaşım ve Bilgi */}
+              <div>
+                <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#7B7891]">
+                  Paylaşım ve bilgi
+                </p>
+                <div className="bg-white rounded-2xl border border-[#E8E8F0] divide-y divide-[#F2F2F6] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmSignOut(false);
+                      void handleShareProfile();
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#F3F3F7] text-[#3B3750] flex items-center justify-center shrink-0">
+                      <Copy className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A] leading-snug">
+                        Profil bağlantısını kopyala
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        @{profile.username} bağlantısını panoya al
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+                  </button>
+
+                  <div className="px-3.5 py-3 flex items-center gap-3">
+                    <span className="w-9 h-9 rounded-xl bg-[#F7F7FA] text-[#7B7891] flex items-center justify-center shrink-0">
+                      <Calendar className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13.5px] font-semibold text-[#1E1B2E] leading-snug">
+                        {joinedLabel}
+                      </p>
+                      {userEmail && (
+                        <p className="text-[12px] text-[#7B7891] truncate mt-0.5">
+                          {userEmail}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Group 4: Sign Out with inline confirmation */}
+              <div className="bg-white rounded-2xl border border-[#E8E8F0] overflow-hidden">
+                {confirmSignOut ? (
+                  <div className="p-3.5 space-y-2.5">
+                    <p className="text-[13.5px] font-semibold text-[#12101A] text-center">
+                      Hesabınızdan çıkış yapılsın mı?
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmSignOut(false)}
+                        className="h-10 rounded-xl bg-[#F2F2F6] hover:bg-[#E7E7EE] text-[13.5px] font-semibold text-[#1E1B2E] transition-colors cursor-pointer"
+                      >
+                        Vazgeç
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setConfirmSignOut(false);
+                          onSignOut();
+                        }}
+                        className="h-10 rounded-xl bg-red-600 hover:bg-red-700 text-[13.5px] font-semibold text-white transition-colors cursor-pointer"
+                      >
+                        Çıkış yap
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmSignOut(true)}
+                    className="w-full px-3.5 py-3.5 flex items-center justify-center gap-2 text-[14.5px] font-semibold text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Çıkış yap
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

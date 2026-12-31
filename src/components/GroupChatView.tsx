@@ -61,6 +61,7 @@ import { mapFirestoreError } from '../lib/firestoreErrors';
 import { validatePhotoUrl } from '../lib/validation';
 import type { ChatMessage, GroupChat, PostItem, PublicProfile, StoryItem } from '../types';
 import { Avatar } from './Avatar';
+import { UserProfileView } from './UserProfileView';
 
 type ChatScreenMode = 'chat' | 'settings';
 type DrawerTab = null | 'plus' | 'emoji' | 'greetings' | 'sharePost';
@@ -173,6 +174,7 @@ export function GroupChatView({
   const [mode, setMode] = useState<ChatScreenMode>('chat');
   const [drawer, setDrawer] = useState<DrawerTab>(null);
   const [settingsSheet, setSettingsSheet] = useState<SettingsSheet>(null);
+  const [profilePreviewUser, setProfilePreviewUser] = useState<PublicProfile | null>(null);
   const [prefs, setPrefs] = useState<ChatPrefs>(() => loadChatPrefs(profile.uid, chat.id));
 
   // Search inside chat
@@ -239,6 +241,19 @@ export function GroupChatView({
     const t = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (profilePreviewUser) return;
+      if (settingsSheet) setSettingsSheet(null);
+      else if (forwardingMessage) setForwardingMessage(null);
+      else if (previewImage) setPreviewImage(null);
+      else if (drawer) setDrawer(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [profilePreviewUser, settingsSheet, forwardingMessage, previewImage, drawer]);
 
   useEffect(() => {
     setLoading(true);
@@ -793,184 +808,335 @@ export function GroupChatView({
             </div>
           </div>
 
-          {/* Settings Rows (matching Screenshot 4) */}
-          <div className="divide-y divide-[#F4F4F8] mt-2">
-            <button
-              type="button"
-              onClick={() => setSettingsSheet('bubble')}
-              className="w-full py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#FAFAFC] px-1 rounded-lg"
-            >
-              <div className="flex items-center gap-3.5">
-                <Palette className="w-5 h-5 text-[#1E1B2E]" />
-                <span className="text-[15px] font-medium text-[#1E1B2E]">
-                  Sohbet balonu
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className={`w-4 h-4 rounded-full ${bubbleTheme.swatchClass}`} />
-                <ChevronRight className="w-4 h-4 text-[#B0AEC0]" />
-              </div>
-            </button>
+          {/* Grouped Settings Sections */}
+          <div className="space-y-4 mt-3">
+            {/* Group 1: Görünüm */}
+            <div>
+              <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#7B7891]">
+                Görünüm
+              </p>
+              <div className="bg-[#F9F9FC] border border-[#EAEAF1] rounded-2xl divide-y divide-[#EFEFF5] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setSettingsSheet('bubble')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+                      <Palette className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-[#1E1B2E]">
+                        Sohbet balonu
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        {bubbleTheme.label} rengi aktif
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`w-4 h-4 rounded-full ${bubbleTheme.swatchClass}`} />
+                    <ChevronRight className="w-4 h-4 text-[#B0AEC0]" />
+                  </div>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setSettingsSheet('wallpaper')}
-              className="w-full py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#FAFAFC] px-1 rounded-lg"
-            >
-              <div className="flex items-center gap-3.5">
-                <PaintRoller className="w-5 h-5 text-[#1E1B2E]" />
-                <span className="text-[15px] font-medium text-[#1E1B2E]">
-                  Duvar kâğıdı
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setSettingsSheet('wallpaper')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#FFF1EB] text-[#E56B2E] flex items-center justify-center shrink-0">
+                      <PaintRoller className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-[#1E1B2E]">
+                        Duvar kâğıdı
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Arka plan temasını özelleştir
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs font-medium text-[#7B7891]">{wallpaper.label}</span>
+                    <ChevronRight className="w-4 h-4 text-[#B0AEC0]" />
+                  </div>
+                </button>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-[#8A889E]">{wallpaper.label}</span>
-                <ChevronRight className="w-4 h-4 text-[#B0AEC0]" />
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSettingsSheet('sound')}
-              className="w-full py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#FAFAFC] px-1 rounded-lg"
-            >
-              <div className="flex items-center gap-3.5">
-                <Music className="w-5 h-5 text-[#1E1B2E]" />
-                <span className="text-[15px] font-medium text-[#1E1B2E]">
-                  Uyarı sesleri
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-[#8A889E]">{soundLabel}</span>
-                <ChevronRight className="w-4 h-4 text-[#B0AEC0]" />
-              </div>
-            </button>
-
-            {/* Mesajları sessize al */}
-            <div className="w-full py-3.5 px-1 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <BellOff className="w-5 h-5 text-[#1E1B2E]" />
-                <span className="text-[15px] font-medium text-[#1E1B2E]">
-                  Mesajları sessize al
-                </span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.muteMessages}
-                onClick={() => updatePrefs({ muteMessages: !prefs.muteMessages })}
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer ${
-                  prefs.muteMessages ? 'bg-[#34237A]' : 'bg-[#E0E0E8]'
-                }`}
-              >
-                <span
-                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    prefs.muteMessages ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
             </div>
 
-            {/* Çağrıları sessize al */}
-            <div className="w-full py-3.5 px-1 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <PhoneOff className="w-5 h-5 text-[#1E1B2E]" />
-                <span className="text-[15px] font-medium text-[#1E1B2E]">
-                  Çağrıları sessize al
-                </span>
+            {/* Group 2: Bildirimler ve sohbet */}
+            <div>
+              <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#7B7891]">
+                Bildirimler ve sohbet
+              </p>
+              <div className="bg-[#F9F9FC] border border-[#EAEAF1] rounded-2xl divide-y divide-[#EFEFF5] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setSettingsSheet('sound')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#E8F7F7] text-[#0E9FA5] flex items-center justify-center shrink-0">
+                      <Music className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-[#1E1B2E]">
+                        Uyarı sesleri
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Gelen mesaj bildirim sesi
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs font-medium text-[#7B7891]">{soundLabel}</span>
+                    <ChevronRight className="w-4 h-4 text-[#B0AEC0]" />
+                  </div>
+                </button>
+
+                <div className="w-full px-3.5 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#F1F1F5] text-[#1E1B2E] flex items-center justify-center shrink-0">
+                      <BellOff className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-[#1E1B2E]">
+                        Mesajları sessize al
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Yeni mesaj bildirimlerini kapat
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.muteMessages}
+                    onClick={() => updatePrefs({ muteMessages: !prefs.muteMessages })}
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                      prefs.muteMessages ? 'bg-[#34237A]' : 'bg-[#DCDCea]'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                        prefs.muteMessages ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="w-full px-3.5 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#F1F1F5] text-[#1E1B2E] flex items-center justify-center shrink-0">
+                      <PhoneOff className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-[#1E1B2E]">
+                        Çağrıları sessize al
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Sesli arama uyarılarını sustur
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.muteCalls}
+                    onClick={() => updatePrefs({ muteCalls: !prefs.muteCalls })}
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                      prefs.muteCalls ? 'bg-[#34237A]' : 'bg-[#DCDCea]'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                        prefs.muteCalls ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="w-full px-3.5 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#EEF2FF] text-[#3B5BDB] flex items-center justify-center shrink-0">
+                      <Pin className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-[#1E1B2E]">
+                        Üste sabitle
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Gelen kutusunun en üstünde tut
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.pinned}
+                    onClick={() => {
+                      const nextPinned = !prefs.pinned;
+                      updatePrefs({ pinned: nextPinned });
+                      setToast(nextPinned ? 'Sohbet üste sabitlendi.' : 'Sabitleme kaldırıldı.');
+                    }}
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                      prefs.pinned ? 'bg-[#34237A]' : 'bg-[#DCDCea]'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                        prefs.pinned ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.muteCalls}
-                onClick={() => updatePrefs({ muteCalls: !prefs.muteCalls })}
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer ${
-                  prefs.muteCalls ? 'bg-[#34237A]' : 'bg-[#E0E0E8]'
-                }`}
-              >
-                <span
-                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    prefs.muteCalls ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
             </div>
 
-            {/* Üste sabitle */}
-            <div className="w-full py-3.5 px-1 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <Pin className="w-5 h-5 text-[#1E1B2E]" />
-                <span className="text-[15px] font-medium text-[#1E1B2E]">
-                  Üste sabitle
-                </span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.pinned}
-                onClick={() => {
-                  const nextPinned = !prefs.pinned;
-                  updatePrefs({ pinned: nextPinned });
-                  setToast(nextPinned ? 'Sohbet üste sabitlendi.' : 'Sabitleme kaldırıldı.');
-                }}
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer ${
-                  prefs.pinned ? 'bg-[#34237A]' : 'bg-[#E0E0E8]'
-                }`}
-              >
-                <span
-                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    prefs.pinned ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
+            {/* Group 3: Güvenlik */}
+            <div>
+              <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#7B7891]">
+                Güvenlik
+              </p>
+              <div className="bg-[#F9F9FC] border border-[#EAEAF1] rounded-2xl divide-y divide-[#EFEFF5] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setSettingsSheet('report')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                      <Flag className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-[#1E1B2E]">Bildir</p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        Uygunsuz içeriği veya davranışı ilet
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[#B0AEC0]" />
+                </button>
 
-            {/* Bildir */}
-            <button
-              type="button"
-              onClick={() => setSettingsSheet('report')}
-              className="w-full py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#FAFAFC] px-1 rounded-lg"
-            >
-              <div className="flex items-center gap-3.5">
-                <Flag className="w-5 h-5 text-[#1E1B2E]" />
-                <span className="text-[15px] font-medium text-[#1E1B2E]">Bildir</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-[#B0AEC0]" />
-            </button>
-          </div>
-        </div>
-
-        {/* Settings Bottom Sheets */}
-        {settingsSheet !== null && (
-          <div
-            className="fixed inset-0 z-50 bg-black/45 flex items-end"
-            onClick={() => setSettingsSheet(null)}
-          >
-            {/* Engelle Sheet (matching Screenshot 5) */}
-            {settingsSheet === 'more' && (
-              <div
-                className="w-full bg-white rounded-t-2xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl"
-                onClick={(e) => e.stopPropagation()}
-              >
                 <button
                   type="button"
                   onClick={() => {
                     const nextBlocked = !prefs.blocked;
                     updatePrefs({ blocked: nextBlocked });
-                    setSettingsSheet(null);
                     setToast(
                       nextBlocked
                         ? 'Sohbet engellendi.'
                         : 'Sohbetin engeli kaldırıldı.',
                     );
                   }}
-                  className="w-full py-3.5 px-2 flex items-center gap-3.5 text-left hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-red-50/70 transition-colors"
                 >
-                  <Ban className="w-5 h-5 text-[#1E1B2E]" />
-                  <span className="text-[15px] font-medium text-[#1E1B2E]">
-                    {prefs.blocked ? 'Engeli kaldır' : 'Engelle'}
-                  </span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                      <Ban className="w-[18px] h-[18px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-red-600">
+                        {prefs.blocked ? 'Engeli kaldır' : 'Engelle'}
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">
+                        {prefs.blocked
+                          ? 'Mesajlaşmaya tekrar izin ver'
+                          : 'Bu sohbetten mesaj almayı durdur'}
+                      </p>
+                    </div>
+                  </div>
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Settings Bottom Sheets */}
+        {settingsSheet !== null && (
+          <div
+            className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-end justify-center"
+            onClick={() => setSettingsSheet(null)}
+          >
+            {/* More Options Sheet (Grouped List) */}
+            {settingsSheet === 'more' && (
+              <div
+                className="w-full max-w-[520px] bg-[#F4F4F7] rounded-t-3xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl max-h-[85dvh] overflow-y-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="w-10 h-1 rounded-full bg-[#CFCFD9] mx-auto mb-3" />
+                <div className="flex items-center justify-between px-1 mb-3">
+                  <h2 className="text-[16px] font-bold text-[#12101A]">Sohbet seçenekleri</h2>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsSheet(null)}
+                    aria-label="Kapat"
+                    className="w-8 h-8 rounded-full bg-white hover:bg-[#EBEBF2] flex items-center justify-center text-[#5A576C] cursor-pointer shadow-xs"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="bg-white rounded-2xl border border-[#E8E8F0] divide-y divide-[#F2F2F6] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsSheet(null);
+                      setNameDraft(chatName);
+                      setEditingName(true);
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+                      <Pencil className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A]">
+                        Sohbet adını düzenle
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] truncate">{chatName}</p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsSheet('members')}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-[#E8F7F7] text-[#0E9FA5] flex items-center justify-center shrink-0">
+                      <Users className="w-[17px] h-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-semibold text-[#12101A]">
+                        Katılımcılar
+                      </p>
+                      <p className="text-[12px] text-[#7B7891] tabular-nums">
+                        {chatMembers.length} üye
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextBlocked = !prefs.blocked;
+                      updatePrefs({ blocked: nextBlocked });
+                      setSettingsSheet(null);
+                      setToast(
+                        nextBlocked
+                          ? 'Sohbet engellendi.'
+                          : 'Sohbetin engeli kaldırıldı.',
+                      );
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-red-50/70 cursor-pointer"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                      <Ban className="w-[17px] h-[17px]" />
+                    </span>
+                    <span className="text-[14.5px] font-semibold text-red-600">
+                      {prefs.blocked ? 'Engeli kaldır' : 'Engelle'}
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1123,7 +1289,7 @@ export function GroupChatView({
             {/* Profili görüntüle / Üyeler */}
             {settingsSheet === 'members' && (
               <div
-                className="w-full bg-white rounded-t-2xl px-5 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-h-[65vh] flex flex-col shadow-2xl"
+                className="w-full max-w-[520px] bg-white rounded-t-3xl px-5 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-h-[70dvh] flex flex-col shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="relative flex items-center justify-center mb-4 shrink-0">
@@ -1140,20 +1306,35 @@ export function GroupChatView({
                   </button>
                 </div>
                 <div className="overflow-y-auto divide-y divide-[#F2F2F6]">
-                  {chatMembers.map((m) => (
-                    <div key={m.uid} className="py-2.5 flex items-center gap-3">
-                      <Avatar name={m.displayName} src={m.photoURL} size="sm" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-[#1E1B2E] truncate">
-                          {m.displayName}
-                          {m.uid === profile.uid ? ' (Sen)' : ''}
-                        </p>
-                        <p className="text-xs font-mono text-[#7B7891] truncate">
-                          @{m.username}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+                  {chatMembers.map((m) => {
+                    const isMe = m.uid === profile.uid;
+                    return (
+                      <button
+                        key={m.uid}
+                        type="button"
+                        disabled={isMe}
+                        onClick={() => {
+                          setSettingsSheet(null);
+                          setProfilePreviewUser(m);
+                        }}
+                        className="w-full py-2.5 px-1 flex items-center gap-3 text-left hover:bg-[#FAFAFC] rounded-xl cursor-pointer disabled:cursor-default disabled:hover:bg-transparent"
+                      >
+                        <Avatar name={m.displayName} src={m.photoURL} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-[#1E1B2E] truncate">
+                            {m.displayName}
+                            {isMe ? ' (Sen)' : ''}
+                          </p>
+                          <p className="text-xs font-mono text-[#7B7891] truncate">
+                            @{m.username}
+                          </p>
+                        </div>
+                        {!isMe && (
+                          <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1218,6 +1399,16 @@ export function GroupChatView({
           </div>
         )}
         </div>
+
+        {/* Participant Public Profile Modal */}
+        {profilePreviewUser && (
+          <UserProfileView
+            currentUser={profile}
+            targetUser={profilePreviewUser}
+            members={members}
+            onClose={() => setProfilePreviewUser(null)}
+          />
+        )}
       </div>
     );
   }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { AppView, PostItem, PublicProfile } from '../types';
 import { Avatar } from './Avatar';
@@ -141,6 +141,15 @@ export function MobileBottomNav({
 }: MobileBottomNavProps) {
   const [composeOpen, setComposeOpen] = useState(false);
 
+  useEffect(() => {
+    if (!composeOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setComposeOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [composeOpen]);
+
   const navigate = (view: AppView) => {
     setComposeOpen(false);
     if (view === activeView) {
@@ -161,23 +170,34 @@ export function MobileBottomNav({
       {/* Compose Sheet / Modal */}
       {composeOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Yeni paylaşım"
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[#1B1345]/45 backdrop-blur-[2px]"
           onClick={() => setComposeOpen(false)}
         >
           <div
-            className="w-full sm:max-w-[540px] bg-[#F5F5F9] rounded-t-2xl sm:rounded-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 border-t sm:border border-[#E6E6EE] shadow-xl"
+            className="w-full sm:max-w-[540px] max-h-[90dvh] overflow-y-auto bg-[#F5F5F9] rounded-t-3xl sm:rounded-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 border-t sm:border border-[#E6E6EE] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sm:hidden w-10 h-1 bg-[#D4D3E3] rounded-full mx-auto mb-3" />
             <div className="flex items-center justify-between mb-3 px-1">
-              <h2 className="font-display text-base font-semibold text-[#1E1B2E]">
-                Yeni paylaşım
-              </h2>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Avatar name={profile.displayName} src={profile.photoURL} size="sm" />
+                <div className="min-w-0">
+                  <h2 className="font-display text-[15.5px] font-bold text-[#1E1B2E] leading-tight">
+                    Yeni paylaşım
+                  </h2>
+                  <p className="text-[11.5px] text-[#7B7891] truncate">
+                    @{profile.username}
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setComposeOpen(false)}
                 aria-label="Kapat"
-                className="w-8 h-8 flex items-center justify-center text-[#6B6880] hover:text-[#1E1B2E] rounded-lg cursor-pointer"
+                className="w-8 h-8 flex items-center justify-center text-[#6B6880] hover:text-[#1E1B2E] hover:bg-[#E7E7EE] rounded-full transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -208,10 +228,17 @@ export function MobileBottomNav({
             type="button"
             onClick={() => navigate('feed')}
             aria-label="Ana sayfa"
+            aria-current={isFeed ? 'page' : undefined}
             title="Ana sayfa"
-            className="group h-full min-h-[44px] flex items-center justify-center active:scale-90 transition-transform duration-150 cursor-pointer"
+            className="group relative h-full min-h-[44px] flex items-center justify-center active:scale-90 transition-transform duration-150 cursor-pointer"
           >
             <HomeNavIcon active={isFeed} />
+            {isFeed && (
+              <span
+                aria-hidden="true"
+                className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1E1B2E]"
+              />
+            )}
           </button>
 
           {/* 2. Keşfet */}
@@ -219,10 +246,17 @@ export function MobileBottomNav({
             type="button"
             onClick={() => navigate('members')}
             aria-label="Keşfet"
+            aria-current={isSearch ? 'page' : undefined}
             title="Keşfet"
-            className="group h-full min-h-[44px] flex items-center justify-center active:scale-90 transition-transform duration-150 cursor-pointer"
+            className="group relative h-full min-h-[44px] flex items-center justify-center active:scale-90 transition-transform duration-150 cursor-pointer"
           >
             <SearchNavIcon active={isSearch} />
+            {isSearch && (
+              <span
+                aria-hidden="true"
+                className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1E1B2E]"
+              />
+            )}
           </button>
 
           {/* 3. Create (+) Button — crisp dark pill with symmetric indigo/orange brand edges */}
@@ -266,10 +300,17 @@ export function MobileBottomNav({
             type="button"
             onClick={() => navigate('activity')}
             aria-label="Gelen kutusu"
+            aria-current={isActivity ? 'page' : undefined}
             title="Gelen kutusu"
-            className="group h-full min-h-[44px] flex items-center justify-center active:scale-90 transition-transform duration-150 cursor-pointer"
+            className="group relative h-full min-h-[44px] flex items-center justify-center active:scale-90 transition-transform duration-150 cursor-pointer"
           >
             <InboxNavIcon active={isActivity} />
+            {isActivity && (
+              <span
+                aria-hidden="true"
+                className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1E1B2E]"
+              />
+            )}
           </button>
 
           {/* 5. Profil Avatar */}
@@ -277,8 +318,9 @@ export function MobileBottomNav({
             type="button"
             onClick={() => navigate('profile')}
             aria-label="Profil"
+            aria-current={isProfile ? 'page' : undefined}
             title="Profil"
-            className="group h-full min-h-[44px] flex items-center justify-center active:scale-90 transition-transform duration-150 cursor-pointer"
+            className="group relative h-full min-h-[44px] flex items-center justify-center active:scale-90 transition-transform duration-150 cursor-pointer"
           >
             <span
               className={`rounded-full p-[2px] bg-white transition-all ${
