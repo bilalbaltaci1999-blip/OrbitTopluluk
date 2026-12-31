@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, Search, Check, Loader2, AlertCircle } from 'lucide-react';
+import { ChevronLeft, Search, Check, Loader2, AlertCircle, X } from 'lucide-react';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import { createGroupChat } from '../services/socialService';
 import type { GroupChat, PublicProfile } from '../types';
 import { Avatar } from './Avatar';
@@ -54,8 +55,8 @@ export function CreateGroupChatView({
         customName: groupName,
       });
       onChatCreated(chat);
-    } catch {
-      setError('Grup sohbeti oluşturulamadı. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Grup sohbeti oluşturulamadı. Lütfen tekrar deneyin.'));
     } finally {
       setSubmitting(false);
     }
@@ -94,8 +95,18 @@ export function CreateGroupChatView({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Ada veya kullanıcı adına göre arayın"
-            className="w-full h-10 pl-10 pr-3.5 text-sm bg-[#F4F4F7] text-[#1E1B2E] placeholder:text-[#8A889E] rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-[#34237A]/20 focus:border-[#34237A] border border-transparent transition-colors"
+            className="w-full h-10 pl-10 pr-9 text-sm bg-[#F4F4F7] text-[#1E1B2E] placeholder:text-[#8A889E] rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-[#34237A]/20 focus:border-[#34237A] border border-transparent transition-colors"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Aramayı temizle"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[#8A889E] hover:bg-[#E4E4EA] hover:text-[#1E1B2E] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {selectedIds.size > 0 && (
@@ -126,8 +137,8 @@ export function CreateGroupChatView({
         {filteredMembers.length === 0 ? (
           <div className="py-12 text-center text-sm text-[#6B6880]">
             {members.length === 0
-              ? 'Henüz sohbet başlatabileceğin başka üye bulunmuyor.'
-              : 'Aramana uygun bir üye bulunamadı.'}
+              ? 'Henüz sohbet başlatabileceğiniz başka üye bulunmuyor.'
+              : 'Aramanızla eşleşen üye bulunamadı.'}
           </div>
         ) : (
           <div className="divide-y divide-[#F5F5F9]">
@@ -150,7 +161,7 @@ export function CreateGroupChatView({
                       {member.displayName}
                     </p>
                     <p className="text-[13px] text-[#7B7891] truncate">
-                      {member.username}
+                      @{member.username}
                     </p>
                   </div>
                   <span

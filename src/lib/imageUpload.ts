@@ -125,3 +125,14 @@ export function compressChatImageFile(file: File): Promise<string> {
     squareCrop: false,
   });
 }
+
+export function compressProfileBannerFile(file: File): Promise<string> {
+  return compressImageToDataUrl(file, {
+    maxDimension: 1200,
+    maxChars: 220000,
+    initialQuality: 0.78,
+    minQuality: 0.4,
+    squareCrop: false,
+  });
+}
+

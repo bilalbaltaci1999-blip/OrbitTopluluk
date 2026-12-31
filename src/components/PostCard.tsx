@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Heart, Pencil, Trash2, Check, X, Loader2 } from 'lucide-react';
 import { POST_CATEGORIES, type PostCategory, type PostItem } from '../types';
 import { LIMITS } from '../lib/validation';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import { Avatar } from './Avatar';
 
 interface PostCardProps {
@@ -53,8 +54,8 @@ export function PostCard({
     setLiking(true);
     try {
       await onToggleLike(post);
-    } catch {
-      setActionError('Beğeni işlemi tamamlanamadı. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setActionError(mapFirestoreError(err, 'Beğeni işlemi tamamlanamadı. Lütfen tekrar deneyin.'));
     } finally {
       setLiking(false);
     }
@@ -72,8 +73,8 @@ export function PostCard({
     try {
       await onEdit(post, trimmed, editCategory);
       setEditing(false);
-    } catch {
-      setEditError('Gönderi güncellenemedi. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setEditError(mapFirestoreError(err, 'Gönderi güncellenemedi. Lütfen tekrar deneyin.'));
     } finally {
       setSavingEdit(false);
     }
@@ -86,8 +87,8 @@ export function PostCard({
     try {
       await onDelete(post);
       setConfirmDelete(false);
-    } catch {
-      setActionError('Gönderi silinemedi. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setActionError(mapFirestoreError(err, 'Gönderi silinemedi. Lütfen tekrar deneyin.'));
     } finally {
       setDeleting(false);
     }
@@ -182,7 +183,7 @@ export function PostCard({
                   }`}
                 >
                   <Heart className={`w-4 h-4 ${isLiked ? 'fill-red-600' : ''}`} />
-                  <span className="tabular-nums text-xs">{post.likesCount}</span>
+                  <span className="tabular-nums text-xs">{Math.max(0, post.likesCount)}</span>
                 </button>
               </div>
               {actionError && (

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { RefreshCw } from 'lucide-react';
 import { auth } from './firebase';
+import { mapFirestoreError } from './lib/firestoreErrors';
 import {
   deletePost,
   fetchPublicPosts,
@@ -72,10 +73,13 @@ export default function App() {
       try {
         const fetched = await fetchUserProfile(user.uid);
         if (!cancelled) setProfile(fetched);
-      } catch {
+      } catch (err) {
         if (!cancelled) {
           setProfileError(
-            'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.',
+            mapFirestoreError(
+              err,
+              'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.',
+            ),
           );
         }
       } finally {
@@ -100,8 +104,8 @@ export default function App() {
         user.uid,
       );
       setLikedIds(liked);
-    } catch {
-      setFeedError('Akış yüklenirken bir sorun oluştu. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setFeedError(mapFirestoreError(err, 'Akış yüklenirken bir sorun oluştu. Lütfen tekrar deneyin.'));
     } finally {
       setFeedLoading(false);
     }

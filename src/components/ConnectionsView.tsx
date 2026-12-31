@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Timestamp } from 'firebase/firestore';
 import {
   AlertCircle,
   ArrowLeft,
@@ -217,7 +218,7 @@ export function ConnectionsView({
           id: `${profile.uid}_${target.uid}`,
           followerId: profile.uid,
           followingId: target.uid,
-          createdAt: null,
+          createdAt: Timestamp.now(),
         },
         ...following.filter((r) => r.followingId !== target.uid),
       ];
@@ -661,7 +662,7 @@ export function ConnectionsView({
                         </span>
                       ) : (
                         <p className="text-[13px] text-[#7B7891] truncate leading-snug mt-0.5">
-                          {member.username}
+                          @{member.username}
                         </p>
                       )}
                     </button>

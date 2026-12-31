@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Loader2, Send, AlertCircle } from 'lucide-react';
 import { POST_CATEGORIES, type PostCategory, type PostItem, type PublicProfile } from '../types';
 import { LIMITS } from '../lib/validation';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import { createPost } from '../services/socialService';
 import { Avatar } from './Avatar';
 
@@ -31,8 +32,8 @@ export function PostComposer({ profile, onPostCreated }: PostComposerProps) {
       setContent('');
       setCategory('Genel');
       onPostCreated(created);
-    } catch {
-      setError('Gönderi paylaşılamadı. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Gönderi paylaşılamadı. Lütfen tekrar deneyin.'));
     } finally {
       setSubmitting(false);
     }
@@ -54,7 +55,7 @@ export function PostComposer({ profile, onPostCreated }: PostComposerProps) {
             }}
             rows={3}
             maxLength={LIMITS.POST_CONTENT_MAX}
-            placeholder="Bugün aklında ne var?"
+            placeholder="Bugün aklınızda ne var?"
             className="w-full text-[15px] text-[#1E1B2E] placeholder:text-[#9896A8] bg-transparent resize-none focus:outline-none leading-relaxed"
           />
 

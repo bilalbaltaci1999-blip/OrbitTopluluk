@@ -89,3 +89,57 @@ export function validatePhotoUrl(url: string, maxDataLength: number = LIMITS.IMA
   }
   return null;
 }
+
+export const IDENTITY_CHANGE_COOLDOWN_DAYS = 7;
+export const IDENTITY_CHANGE_COOLDOWN_MS = IDENTITY_CHANGE_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
+
+export interface IdentityCooldownStatus {
+  canChange: boolean;
+  nextAllowedAt: Date | null;
+  remainingLabel: string;
+}
+
+export function getIdentityChangeCooldown(
+  lastChanged: { toDate?: () => Date; toMillis?: () => number } | null | undefined,
+  nowMs: number = Date.now(),
+): IdentityCooldownStatus {
+  if (!lastChanged) {
+    return { canChange: true, nextAllowedAt: null, remainingLabel: '' };
+  }
+  const lastMs =
+    typeof lastChanged.toMillis === 'function'
+      ? lastChanged.toMillis()
+      : typeof lastChanged.toDate === 'function'
+        ? lastChanged.toDate().getTime()
+        : NaN;
+  if (!Number.isFinite(lastMs)) {
+    return { canChange: true, nextAllowedAt: null, remainingLabel: '' };
+  }
+
+  const nextMs = lastMs + IDENTITY_CHANGE_COOLDOWN_MS;
+  const remainingMs = nextMs - nowMs;
+  if (remainingMs <= 0) {
+    return { canChange: true, nextAllowedAt: null, remainingLabel: '' };
+  }
+
+  const totalMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+
+  let remainingLabel: string;
+  if (days > 0) {
+    remainingLabel = hours > 0 ? `${days} gün ${hours} saat` : `${days} gün`;
+  } else if (hours > 0) {
+    remainingLabel = minutes > 0 ? `${hours} saat ${minutes} dakika` : `${hours} saat`;
+  } else {
+    remainingLabel = `${minutes} dakika`;
+  }
+
+  return {
+    canChange: false,
+    nextAllowedAt: new Date(nextMs),
+    remainingLabel,
+  };
+}
+

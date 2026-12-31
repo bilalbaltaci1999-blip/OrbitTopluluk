@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Search } from 'lucide-react';
+import { AlertCircle, Search, X } from 'lucide-react';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import { fetchPublicMembers } from '../services/socialService';
 import type { PublicProfile } from '../types';
 import { Avatar } from './Avatar';
@@ -19,9 +20,14 @@ export function MembersView({ currentUserId }: { currentUserId: string }) {
       try {
         const list = await fetchPublicMembers();
         if (active) setMembers(list);
-      } catch {
+      } catch (err) {
         if (active) {
-          setError('Üyeler yüklenirken bir bağlantı sorunu oluştu. Lütfen tekrar deneyin.');
+          setError(
+            mapFirestoreError(
+              err,
+              'Üyeler yüklenirken bir bağlantı sorunu oluştu. Lütfen tekrar deneyin.',
+            ),
+          );
         }
       } finally {
         if (active) setLoading(false);
@@ -52,12 +58,22 @@ export function MembersView({ currentUserId }: { currentUserId: string }) {
         <div className="relative w-full sm:w-64">
           <Search className="w-4 h-4 text-[#9896A8] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
-            type="search"
+            type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="İsim veya kullanıcı adı..."
-            className="w-full h-10 pl-9 pr-3 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:outline-none focus:bg-white focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
+            className="w-full h-10 pl-9 pr-9 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:outline-none focus:bg-white focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-colors"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Aramayı temizle"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[#8A889E] hover:bg-[#EBEBF2] hover:text-[#1E1B2E] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -95,7 +111,7 @@ export function MembersView({ currentUserId }: { currentUserId: string }) {
                     @{member.username}
                   </span>
                   {member.uid === currentUserId && (
-                    <span className="text-xs text-[#34237A] font-medium">· Sen</span>
+                    <span className="text-xs text-[#34237A] font-medium">· Siz</span>
                   )}
                 </div>
                 {member.bio && (

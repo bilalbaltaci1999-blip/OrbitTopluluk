@@ -27,10 +27,13 @@ export interface PublicProfile {
   bio: string;
   location: string;
   photoURL: string;
+  bannerURL?: string;
   visibility: 'public';
   postsCount: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+  displayNameUpdatedAt?: Timestamp;
+  usernameUpdatedAt?: Timestamp;
 }
 
 export interface PostItem {

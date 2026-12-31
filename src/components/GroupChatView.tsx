@@ -93,6 +93,7 @@ interface GroupChatViewProps {
 
 const CANCELLED_CALL_TEXT = 'İptal edilen sesli arama';
 const SHARED_POST_PREFIX = 'Paylaşılan gönderi — ';
+const SHARED_STORY_PREFIX = 'Paylaşılan hikâye — ';
 const SHARED_IMAGE_PREFIX = '[IMG]';
 
 interface ParsedImageMessage {
@@ -462,7 +463,9 @@ export function GroupChatView({
       ? [img.caption, img.url].filter(Boolean).join('\n')
       : msg.text.startsWith(SHARED_POST_PREFIX)
         ? msg.text.slice(SHARED_POST_PREFIX.length)
-        : msg.text;
+        : msg.text.startsWith(SHARED_STORY_PREFIX)
+          ? msg.text.slice(SHARED_STORY_PREFIX.length)
+          : msg.text;
     try {
       await navigator.clipboard.writeText(copyText);
       setToast('Kopyalandı.');
@@ -1339,8 +1342,8 @@ export function GroupChatView({
             </p>
             <p className="text-xs text-[#8A889E] mt-1">
               {searchQuery
-                ? 'Farklı bir kelime deneyebilirsin.'
-                : 'İlk mesajı yazarak konuşmayı başlat.'}
+                ? 'Farklı bir kelime deneyebilirsiniz.'
+                : 'İlk mesajı yazarak konuşmayı başlatın.'}
             </p>
           </div>
         ) : (
@@ -1352,6 +1355,8 @@ export function GroupChatView({
             const showDate = !prev || (curMs > 0 && curMs - prevMs > 30 * 60 * 1000);
             const isCancelledCall = msg.text === CANCELLED_CALL_TEXT;
             const isSharedPost = msg.text.startsWith(SHARED_POST_PREFIX);
+            const isSharedStory = msg.text.startsWith(SHARED_STORY_PREFIX);
+            const isSharedCard = isSharedPost || isSharedStory;
             const imageData = parseImageMessage(msg.text);
 
             return (
@@ -1433,7 +1438,7 @@ export function GroupChatView({
                         <Forward className="w-4 h-4" strokeWidth={1.9} />
                       </button>
                     </div>
-                  ) : isSharedPost ? (
+                  ) : isSharedCard ? (
                     <div
                       className={`flex items-center gap-2 max-w-[85%] ${
                         isMine ? 'flex-row-reverse' : 'flex-row'
@@ -1450,10 +1455,14 @@ export function GroupChatView({
                       >
                         <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide opacity-80 mb-1">
                           <Play className="w-3 h-3 fill-current" />
-                          Paylaşılan gönderi
+                          {isSharedStory ? 'Paylaşılan hikâye' : 'Paylaşılan gönderi'}
                         </div>
                         <p className="text-[13.5px] leading-snug whitespace-pre-wrap break-words">
-                          {msg.text.slice(SHARED_POST_PREFIX.length)}
+                          {msg.text.slice(
+                            isSharedStory
+                              ? SHARED_STORY_PREFIX.length
+                              : SHARED_POST_PREFIX.length,
+                          )}
                         </p>
                         <p
                           className={`text-[10px] mt-1 tabular-nums text-right ${

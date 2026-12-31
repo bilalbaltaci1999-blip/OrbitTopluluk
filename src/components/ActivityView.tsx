@@ -773,9 +773,9 @@ export function ActivityView({
           </p>
           <p className="text-xs text-[#6B6880] mb-4 max-w-xs mx-auto">
             {normalizedQuery
-              ? 'Farklı bir anahtar kelimeyle tekrar deneyebilirsin.'
+              ? 'Farklı bir anahtar kelimeyle tekrar deneyebilirsiniz.'
               : activeFilter === 'groups'
-                ? 'Topluluk üyeleriyle hemen yeni bir grup sohbeti başlat.'
+                ? 'Topluluk üyeleriyle hemen yeni bir grup sohbeti başlatın.'
                 : 'Bu bölümde yeni hareketler oluştuğunda burada listelenir.'}
           </p>
           {activeFilter === 'groups' && !normalizedQuery ? (
@@ -1082,6 +1082,9 @@ export function ActivityView({
           }}
           onStoryUpdated={(updated) => {
             setStories((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+          }}
+          onStoryCreated={(created) => {
+            setStories((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
           }}
         />
       )}

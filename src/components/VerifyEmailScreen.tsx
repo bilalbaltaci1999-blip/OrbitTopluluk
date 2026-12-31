@@ -66,16 +66,16 @@ export function VerifyEmailScreen({ user, onVerified }: VerifyEmailScreenProps) 
         <div className="flex justify-center mb-6">
           <img
             src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
-            alt="Logo"
+            alt="Orbit Sohbet"
             className="w-16 h-16 rounded-2xl object-cover ring-4 ring-[#34237A]/10"
           />
         </div>
 
         <h1 className="font-display text-2xl font-semibold text-[#1E1B2E] mb-2">
-          E-postanı doğrula
+          E-postanızı doğrulayın
         </h1>
         <p className="text-[13px] text-[#6B6880] leading-relaxed mb-6">
-          <span className="font-medium text-[#1E1B2E]">{user.email}</span> adresine gönderdiğimiz bağlantıya tıkladıktan sonra devam edebilirsin.
+          <span className="font-medium text-[#1E1B2E]">{user.email}</span> adresine gönderdiğimiz bağlantıya tıkladıktan sonra devam edebilirsiniz.
         </p>
 
         {feedback && (
@@ -110,7 +110,7 @@ export function VerifyEmailScreen({ user, onVerified }: VerifyEmailScreenProps) 
             ) : (
               <RefreshCw className="w-4 h-4" />
             )}
-            Doğruladım, Devam Et
+            Doğruladım, devam et
           </button>
 
           <button
@@ -123,7 +123,7 @@ export function VerifyEmailScreen({ user, onVerified }: VerifyEmailScreenProps) 
               ? `Tekrar gönder (${cooldown} sn)`
               : resending
                 ? 'Gönderiliyor...'
-                : 'Bağlantıyı Tekrar Gönder'}
+                : 'Bağlantıyı tekrar gönder'}
           </button>
 
           <button

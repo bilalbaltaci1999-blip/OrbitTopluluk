@@ -221,7 +221,7 @@ export function StoryComposerModal({
     const trimmedText = text.trim();
     const trimmedUrl = imageURL.trim();
     if (!trimmedText && !trimmedUrl) {
-      setError('Hikâyeni paylaşmak için bir metin yaz veya galeriden fotoğraf ekle.');
+      setError('Hikâyenizi paylaşmak için bir metin yazın veya galeriden fotoğraf ekleyin.');
       return;
     }
     if (trimmedUrl) {
@@ -570,13 +570,13 @@ export function StoryComposerModal({
                 >
                   <span className="font-display text-sm font-semibold text-white/90">
                     {mediaTab === 'all'
-                      ? 'Cihazından fotoğraf/video seç veya Metin hikâyesi oluştur'
+                      ? 'Cihazınızdan fotoğraf/video seçin veya Metin hikâyesi oluşturun'
                       : 'Bu sekmede henüz medya yok'}
                   </span>
                   <span className="text-[11px] text-white/50">
                     {mediaTab === 'all'
                       ? 'Metin hikâyeleri anında tüm toplulukta görünür.'
-                      : 'Cihazından medya seçerek başlayabilirsin.'}
+                      : 'Cihazınızdan medya seçerek başlayabilirsiniz.'}
                   </span>
                 </button>
               )}
@@ -791,7 +791,7 @@ export function StoryComposerModal({
               <Layers className="w-10 h-10 text-white/30 mx-auto mb-3" />
               <p className="text-sm font-semibold text-white/90">Henüz taslak yok</p>
               <p className="text-xs text-white/50 mt-1 mb-5">
-                Metin hikâyelerini daha sonra paylaşmak için taslak olarak kaydedebilirsin.
+                Metin hikâyelerinizi daha sonra paylaşmak için taslak olarak kaydedebilirsiniz.
               </p>
               <button
                 type="button"
@@ -858,14 +858,14 @@ export function StoryComposerModal({
               <Calendar className="w-10 h-10 text-white/30 mx-auto mb-3" />
               <p className="text-sm font-semibold text-white/90">Arşiv boş</p>
               <p className="text-xs text-white/50 mt-1 mb-5">
-                Paylaştığın hikâyeler burada saklanır ve istediğin zaman silebilirsin.
+                Paylaştığınız hikâyeler burada saklanır ve istediğiniz zaman silebilirsiniz.
               </p>
               <button
                 type="button"
                 onClick={() => resetToTextComposer()}
                 className="h-9 px-5 rounded-full bg-[#34237A] hover:bg-[#432E96] text-xs font-semibold cursor-pointer"
               >
-                İlk hikâyeni paylaş
+                İlk hikâyenizi paylaşın
               </button>
             </div>
           ) : (

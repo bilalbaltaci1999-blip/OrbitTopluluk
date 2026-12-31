@@ -80,6 +80,12 @@
           "maxLength": 50000,
           "description": "Optional avatar image URL or compressed JPEG/PNG/WebP data URL."
         },
+        "bannerURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240000,
+          "description": "Optional profile background preset ID, HTTPS URL, or compressed JPEG/PNG/WebP data URL."
+        },
         "visibility": {
           "type": "string",
           "enum": ["public"],
@@ -98,6 +104,16 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp of the last profile update."
+        },
+        "displayNameUpdatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last display name change (7-day cooldown)."
+        },
+        "usernameUpdatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last username change (7-day cooldown)."
         }
       },
       "required": ["uid", "username", "displayName", "bio", "location", "photoURL", "visibility", "postsCount", "createdAt", "updatedAt"]

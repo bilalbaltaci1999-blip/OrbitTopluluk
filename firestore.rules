@@ -52,6 +52,15 @@ service cloud.firestore {
       );
     }
 
+    function isValidOptionalBanner(url) {
+      return url is string && (
+        url == '' ||
+        url.matches('^preset:(indigo|sunset|midnight|emerald|rose|ocean|lavender|peach)$') ||
+        (url.size() <= 500 && url.matches('^https://.*')) ||
+        (url.size() <= 240000 && url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
     // Validation Blueprints (verbatim synchronized with firebase-blueprint.json)
     function isValidPrivateUser(data) {
       return data.keys().hasAll(['uid', 'email', 'authProvider', 'createdAt', 'updatedAt']) &&
@@ -65,17 +74,20 @@ service cloud.firestore {
 
     function isValidProfile(data, userId) {
       return data.keys().hasAll(['uid', 'username', 'displayName', 'bio', 'location', 'photoURL', 'visibility', 'postsCount', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'username', 'displayName', 'bio', 'location', 'photoURL', 'visibility', 'postsCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'displayName', 'bio', 'location', 'photoURL', 'bannerURL', 'visibility', 'postsCount', 'createdAt', 'updatedAt', 'displayNameUpdatedAt', 'usernameUpdatedAt']) &&
         isValidId(data.uid) && data.uid == userId &&
         isValidUsername(data.username) &&
         data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
         data.bio is string && data.bio.size() <= 240 &&
         data.location is string && data.location.size() <= 60 &&
         isValidOptionalAvatar(data.photoURL) &&
+        (!('bannerURL' in data) || isValidOptionalBanner(data.bannerURL)) &&
         data.visibility == 'public' &&
         data.postsCount is int && data.postsCount >= 0 &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        data.updatedAt is timestamp &&
+        (!('displayNameUpdatedAt' in data) || data.displayNameUpdatedAt is timestamp) &&
+        (!('usernameUpdatedAt' in data) || data.usernameUpdatedAt is timestamp);
     }
 
     function isValidUsernameReservation(data) {
@@ -212,6 +224,8 @@ service cloud.firestore {
         incoming().postsCount == 0 &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
+        !('displayNameUpdatedAt' in incoming()) &&
+        !('usernameUpdatedAt' in incoming()) &&
         existsAfter(/databases/$(database)/documents/usernames/$(incoming().username)) &&
         getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == request.auth.uid;
       allow update: if isVerified() &&
@@ -219,13 +233,36 @@ service cloud.firestore {
         userId == request.auth.uid &&
         isValidProfile(incoming(), userId) &&
         incoming().uid == existing().uid &&
-        incoming().username == existing().username &&
         incoming().visibility == existing().visibility &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          // Action: Edit profile details
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'location', 'photoURL', 'updatedAt']) ||
+          // Action: Edit profile details (bio/photo anytime; displayName once every 7 days)
+          (
+            incoming().username == existing().username &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'location', 'photoURL', 'bannerURL', 'displayNameUpdatedAt', 'updatedAt']) &&
+            (
+              (
+                incoming().displayName == existing().displayName &&
+                !incoming().diff(existing()).affectedKeys().hasAny(['displayNameUpdatedAt'])
+              ) ||
+              (
+                incoming().displayName != existing().displayName &&
+                incoming().displayNameUpdatedAt == request.time &&
+                (!('displayNameUpdatedAt' in existing()) || request.time >= existing().displayNameUpdatedAt + duration.value(7, 'd'))
+              )
+            )
+          ) ||
+          // Action: Change username atomically (once every 7 days)
+          (
+            incoming().username != existing().username &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameUpdatedAt', 'updatedAt']) &&
+            incoming().usernameUpdatedAt == request.time &&
+            (!('usernameUpdatedAt' in existing()) || request.time >= existing().usernameUpdatedAt + duration.value(7, 'd')) &&
+            existsAfter(/databases/$(database)/documents/usernames/$(incoming().username)) &&
+            getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == request.auth.uid &&
+            !existsAfter(/databases/$(database)/documents/usernames/$(existing().username))
+          ) ||
           // Action: Increment or decrement postsCount atomically
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['postsCount', 'updatedAt']) &&
@@ -248,7 +285,11 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isVerified() &&
         isValidUsername(username) &&
-        existing().uid == request.auth.uid;
+        existing().uid == request.auth.uid &&
+        (
+          !existsAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)) ||
+          getAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username != username
+        );
     }
 
     // 4. Public Posts

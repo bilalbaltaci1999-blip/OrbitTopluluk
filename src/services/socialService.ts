@@ -31,7 +31,8 @@ import type {
   StoryTheme,
   StoryVisibility,
 } from '../types';
-import { LIMITS } from '../lib/validation';
+import { getIdentityChangeCooldown, LIMITS } from '../lib/validation';
+import { isPresetBanner } from '../lib/profileBanners';
 
 function isTransientOfflineError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -138,16 +139,36 @@ export async function createAccountProfile(params: {
 export async function updateUserProfile(params: {
   uid: string;
   displayName?: string;
+  previousDisplayName?: string;
+  displayNameUpdatedAt?: PublicProfile['displayNameUpdatedAt'];
   bio?: string;
   photoURL?: string;
-}): Promise<void> {
+  bannerURL?: string;
+}): Promise<{ displayNameUpdatedAt?: PublicProfile['displayNameUpdatedAt'] }> {
   const path = `profiles/${params.uid}`;
+  const profileRef = doc(db, 'profiles', params.uid);
   const payload: Record<string, unknown> = {
     updatedAt: serverTimestamp(),
   };
 
+  let didChangeDisplayName = false;
   if (params.displayName !== undefined) {
-    payload.displayName = params.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX);
+    const trimmedName = params.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX);
+    const isActuallyDifferent =
+      params.previousDisplayName === undefined ||
+      trimmedName !== params.previousDisplayName;
+
+    if (isActuallyDifferent) {
+      const cooldown = getIdentityChangeCooldown(params.displayNameUpdatedAt);
+      if (!cooldown.canChange) {
+        throw new Error(
+          `Görünen ad 7 günde yalnızca bir kez değiştirilebilir. ${cooldown.remainingLabel} sonra tekrar deneyebilirsiniz.`,
+        );
+      }
+      payload.displayName = trimmedName;
+      payload.displayNameUpdatedAt = serverTimestamp();
+      didChangeDisplayName = true;
+    }
   }
   if (params.bio !== undefined) {
     payload.bio = params.bio.trim().slice(0, LIMITS.BIO_MAX);
@@ -159,12 +180,34 @@ export async function updateUserProfile(params: {
     }
     payload.photoURL = trimmedPhoto;
   }
+  if (params.bannerURL !== undefined) {
+    const trimmedBanner = params.bannerURL.trim();
+    if (
+      trimmedBanner &&
+      !isPresetBanner(trimmedBanner) &&
+      trimmedBanner.length > LIMITS.IMAGE_DATA_MAX
+    ) {
+      throw new Error('invalid-argument: Arka plan fotoğrafı boyutu çok büyük.');
+    }
+    payload.bannerURL = trimmedBanner;
+  }
 
   const maxAttempts = 2;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await updateDoc(doc(db, 'profiles', params.uid), payload);
-      return;
+      await updateDoc(profileRef, payload);
+      if (didChangeDisplayName) {
+        try {
+          const fresh = await getDoc(profileRef);
+          const freshData = fresh.data() as PublicProfile | undefined;
+          if (freshData?.displayNameUpdatedAt) {
+            return { displayNameUpdatedAt: freshData.displayNameUpdatedAt };
+          }
+        } catch {
+          // Fall through to caller's optimistic Timestamp.now()
+        }
+      }
+      return {};
     } catch (error) {
       if (isTransientOfflineError(error) && attempt < maxAttempts) {
         await reconnectFirestore();
@@ -173,6 +216,64 @@ export async function updateUserProfile(params: {
       }
       handleFirestoreError(error, OperationType.UPDATE, path);
     }
+  }
+  return {};
+}
+
+export async function changeUsername(params: {
+  uid: string;
+  currentUsername: string;
+  newUsername: string;
+  usernameUpdatedAt?: PublicProfile['usernameUpdatedAt'];
+}): Promise<{ username: string; usernameUpdatedAt?: PublicProfile['usernameUpdatedAt'] }> {
+  const path = `profiles/${params.uid}`;
+  const cleanNext = params.newUsername.trim();
+  if (cleanNext === params.currentUsername) {
+    return { username: params.currentUsername, usernameUpdatedAt: params.usernameUpdatedAt };
+  }
+
+  const cooldown = getIdentityChangeCooldown(params.usernameUpdatedAt);
+  if (!cooldown.canChange) {
+    throw new Error(
+      `Kullanıcı adı 7 günde yalnızca bir kez değiştirilebilir. ${cooldown.remainingLabel} sonra tekrar deneyebilirsiniz.`,
+    );
+  }
+
+  const available = await isUsernameAvailable(cleanNext);
+  if (!available) {
+    throw new Error('Bu kullanıcı adı alınmış. Lütfen farklı bir kullanıcı adı seçin.');
+  }
+
+  const profileRef = doc(db, 'profiles', params.uid);
+  const oldUsernameRef = doc(db, 'usernames', params.currentUsername);
+  const newUsernameRef = doc(db, 'usernames', cleanNext);
+
+  const batch = writeBatch(db);
+  batch.delete(oldUsernameRef);
+  batch.set(newUsernameRef, {
+    uid: params.uid,
+    createdAt: serverTimestamp(),
+  });
+  batch.update(profileRef, {
+    username: cleanNext,
+    usernameUpdatedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    try {
+      const fresh = await getDoc(profileRef);
+      const freshData = fresh.data() as PublicProfile | undefined;
+      return {
+        username: freshData?.username ?? cleanNext,
+        usernameUpdatedAt: freshData?.usernameUpdatedAt,
+      };
+    } catch {
+      return { username: cleanNext };
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

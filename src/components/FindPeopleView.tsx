@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Timestamp } from 'firebase/firestore';
 import {
   AlertCircle,
   ArrowLeft,
@@ -166,7 +167,7 @@ export function FindPeopleView({
             id: `${profile.uid}_${target.uid}`,
             followerId: profile.uid,
             followingId: target.uid,
-            createdAt: null,
+            createdAt: Timestamp.now(),
           },
           ...following.filter((r) => r.followingId !== target.uid),
         ];

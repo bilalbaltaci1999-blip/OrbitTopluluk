@@ -24,7 +24,8 @@ import type { AuthProviderKind, PublicProfile } from '../types';
 import { Avatar } from './Avatar';
 import profileBannerImg from '../assets/images/profile_banner_minimal_1798661966515.jpg';
 
-const PENDING_PROFILE_KEY = 'mecra_pending_onboarding';
+const PENDING_PROFILE_KEY = 'orbit_pending_onboarding';
+const LEGACY_PENDING_PROFILE_KEY = 'mecra_pending_onboarding';
 
 interface OnboardingScreenProps {
   user: User;
@@ -33,7 +34,9 @@ interface OnboardingScreenProps {
 
 function getInitialDraft(user: User): { displayName: string; username: string } {
   try {
-    const raw = localStorage.getItem(PENDING_PROFILE_KEY);
+    const raw =
+      localStorage.getItem(PENDING_PROFILE_KEY) ??
+      localStorage.getItem(LEGACY_PENDING_PROFILE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as { displayName?: string; username?: string };
       return {
@@ -201,6 +204,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
 
       try {
         localStorage.removeItem(PENDING_PROFILE_KEY);
+        localStorage.removeItem(LEGACY_PENDING_PROFILE_KEY);
       } catch {
         // Ignore storage errors
       }
@@ -228,7 +232,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
         <div className="flex items-center gap-2.5">
           <img
             src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
-            alt="Logo"
+            alt="Orbit Sohbet"
             className="w-9 h-9 rounded-xl object-cover ring-2 ring-[#34237A]/10"
           />
           <span className="font-display text-lg font-bold tracking-tight text-[#1E1B2E]">
@@ -255,10 +259,10 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
                 className="font-display text-2xl sm:text-[1.7rem] font-semibold tracking-tight text-[#1E1B2E] mb-1.5"
                 style={{ textWrap: 'balance' }}
               >
-                Profilini tamamla
+                Profilinizi tamamlayın
               </h1>
               <p className="text-[13px] text-[#6B6880] truncate">
-                {user.email} hesabınla katılmaya hazırsın.
+                {user.email} hesabınızla katılmaya hazırsınız.
               </p>
             </div>
 
@@ -316,7 +320,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
                     )}
                   </div>
                   <p className="text-xs text-[#8A889E] mt-0.5">
-                    İsteğe bağlı; boş bırakırsan baş harflerin görünür.
+                    İsteğe bağlı; boş bırakırsanız baş harfleriniz görünür.
                   </p>
                 </div>
               </div>
@@ -432,7 +436,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
                   maxLength={LIMITS.BIO_MAX}
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
-                  placeholder="İlgi alanlarından veya neler paylaştığından kısaca bahset..."
+                  placeholder="İlgi alanlarınızdan veya neler paylaştığınızdan kısaca bahsedin..."
                   className="w-full px-3.5 py-2.5 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 resize-none transition-colors"
                 />
               </div>
@@ -445,7 +449,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
                 {submitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
-                  'Profili Oluştur ve Başla'
+                  'Profili oluştur ve başla'
                 )}
               </button>
             </form>
@@ -487,7 +491,7 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
                 </p>
 
                 <p className="mt-3 text-[13px] text-[#4E4B63] leading-relaxed min-h-[38px] break-words">
-                  {bio.trim() || 'Biyografin burada görünecek.'}
+                  {bio.trim() || 'Biyografiniz burada görünecek.'}
                 </p>
 
                 <div className="mt-4 pt-4 border-t border-[#EBEBF2] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8A889E]">

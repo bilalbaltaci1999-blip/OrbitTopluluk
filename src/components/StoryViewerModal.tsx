@@ -6,11 +6,13 @@ import {
   ChevronRight,
   Clapperboard,
   Download,
+  Forward,
   Globe,
   Loader2,
   Lock,
   MoreHorizontal,
   Music,
+  Repeat2,
   Sparkles,
   Star,
   Trash2,
@@ -21,12 +23,15 @@ import {
 } from 'lucide-react';
 import {
   createPost,
+  createStory,
   createStoryHighlight,
   deleteStory,
   updateStory,
 } from '../services/socialService';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import { getStoryThemeClass } from '../lib/storyThemes';
 import { parseStoryAudioURL, validateStoryAudioInput } from '../lib/storyAudio';
+import { StoryShareSheet } from './StoryShareSheet';
 import type {
   PublicProfile,
   StoryHighlight,
@@ -38,6 +43,7 @@ import { Avatar } from './Avatar';
 
 type ViewerSheet =
   | null
+  | 'share'
   | 'highlight'
   | 'more'
   | 'viewers'
@@ -56,6 +62,7 @@ interface StoryViewerModalProps {
   onClose: () => void;
   onStoryDeleted: (storyId: string) => void;
   onStoryUpdated: (story: StoryItem) => void;
+  onStoryCreated?: (story: StoryItem) => void;
   onHighlightCreated?: (highlight: StoryHighlight) => void;
 }
 
@@ -152,6 +159,7 @@ export function StoryViewerModal({
   onClose,
   onStoryDeleted,
   onStoryUpdated,
+  onStoryCreated,
   onHighlightCreated,
 }: StoryViewerModalProps) {
   const [index, setIndex] = useState(0);
@@ -295,19 +303,50 @@ export function StoryViewerModal({
 
   const handleConvertToPost = async () => {
     if (busy) return;
-    const postContent =
-      active.text.trim() || 'Hikâyemden paylaşıldı.';
+    const rawText = active.text.trim();
+    const postContent = isMine
+      ? rawText || 'Hikâyemden paylaşıldı.'
+      : rawText
+        ? `@${active.authorUsername} hikâyesinden:\n${rawText}`
+        : `@${active.authorUsername} adlı üyenin hikâyesinden paylaşıldı.`;
     setBusy(true);
     try {
       await createPost({
         profile: currentUser,
-        content: postContent,
+        content: postContent.slice(0, 600),
         category: 'Günlük',
       });
       setSheet(null);
       setToast('Gönderi akışta paylaşıldı.');
-    } catch {
-      setToast('Gönderi oluşturulamadı.');
+    } catch (err) {
+      setToast(mapFirestoreError(err, 'Gönderi oluşturulamadı.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRepostToStory = async () => {
+    if (busy) return;
+    const rawText = active.text.trim();
+    const repostText = isMine
+      ? (rawText || 'Hikâyem yeniden paylaşıldı.').slice(0, 280)
+      : (rawText
+          ? `@${active.authorUsername}: ${rawText}`
+          : `@${active.authorUsername} adlı üyenin hikâyesi`
+        ).slice(0, 280);
+    setBusy(true);
+    try {
+      const created = await createStory({
+        profile: currentUser,
+        text: repostText,
+        theme: active.theme,
+        imageURL: active.imageURL || '',
+      });
+      onStoryCreated?.(created);
+      setSheet(null);
+      setToast('Hikâyenizde paylaşıldı.');
+    } catch (err) {
+      setToast(mapFirestoreError(err, 'Hikâyenizde paylaşılamadı.'));
     } finally {
       setBusy(false);
     }
@@ -782,11 +821,11 @@ export function StoryViewerModal({
           <span className="text-[13px] text-white/65">@{active.authorUsername}</span>
         )}
 
-        {isMine && (
-          <div className="relative flex items-center gap-3">
+        {isMine ? (
+          <div className="relative flex items-center gap-2.5">
             {/* Floating Tooltip: Hikâye Öne Çıkanları oluşturun */}
             {showHighlightTip && sheet === null && (
-              <div className="absolute bottom-11 right-8 whitespace-nowrap bg-[#2C2C2E] text-white text-[12px] font-medium px-3.5 py-2 rounded-lg shadow-lg pointer-events-none">
+              <div className="absolute bottom-11 right-14 whitespace-nowrap bg-[#2C2C2E] text-white text-[12px] font-medium px-3.5 py-2 rounded-lg shadow-lg pointer-events-none">
                 Hikâye Öne Çıkanları oluşturun
                 <span
                   aria-hidden="true"
@@ -813,6 +852,19 @@ export function StoryViewerModal({
               type="button"
               onClick={() => {
                 setShowHighlightTip(false);
+                setSheet('share');
+              }}
+              aria-label="Hikâyeyi paylaş"
+              title="Paylaş"
+              className="w-8 h-8 flex items-center justify-center text-white hover:bg-white/15 rounded-full transition-colors cursor-pointer"
+            >
+              <Forward className="w-[22px] h-[22px]" strokeWidth={2} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowHighlightTip(false);
                 setSheet('more');
               }}
               aria-label="Dahası"
@@ -820,6 +872,29 @@ export function StoryViewerModal({
               className="w-8 h-8 flex items-center justify-center text-white hover:bg-white/15 rounded-full transition-colors cursor-pointer"
             >
               <MoreHorizontal className="w-6 h-6" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleRepostToStory()}
+              aria-label="Hikâyemde paylaş"
+              title="Hikâyemde paylaş"
+              className="h-9 px-3 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Repeat2 className="w-4 h-4" strokeWidth={2.1} />
+              <span>Hikâyemde paylaş</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSheet('share')}
+              aria-label="Hikâyeyi paylaş"
+              title="Paylaş"
+              className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white backdrop-blur-sm transition-colors cursor-pointer"
+            >
+              <Forward className="w-5 h-5" strokeWidth={2} />
             </button>
           </div>
         )}
@@ -831,6 +906,24 @@ export function StoryViewerModal({
           className="fixed inset-0 z-40 bg-black/45 flex items-end"
           onClick={() => !busy && setSheet(null)}
         >
+          {/* Sheet 0: Şuna gönder (Story Share Sheet) */}
+          {sheet === 'share' && (
+            <StoryShareSheet
+              story={active}
+              currentUser={currentUser}
+              members={members}
+              isMine={isMine}
+              busy={busy}
+              onClose={() => setSheet(null)}
+              onToast={(msg) => setToast(msg)}
+              onDownload={handleDownload}
+              onRepostToStory={() => void handleRepostToStory()}
+              onConvertToPost={() => void handleConvertToPost()}
+              onOpenSettings={isMine ? openSettingsSheet : undefined}
+              onOpenDelete={isMine ? () => setSheet('deleteConfirm') : undefined}
+            />
+          )}
+
           {/* Sheet 1: Yeni Öne Çıkan (matching Screenshot 2) */}
           {sheet === 'highlight' && (
             <div
@@ -912,6 +1005,20 @@ export function StoryViewerModal({
               </div>
 
               <div className="flex items-start gap-4 overflow-x-auto pb-2 px-1">
+                {/* 0. Paylaş (Şuna gönder) */}
+                <button
+                  type="button"
+                  onClick={() => setSheet('share')}
+                  className="flex flex-col items-center gap-2 w-[72px] shrink-0 cursor-pointer group"
+                >
+                  <span className="w-14 h-14 rounded-full bg-[#F1F1F3] group-hover:bg-[#E7E7EC] flex items-center justify-center transition-colors">
+                    <Forward className="w-6 h-6 text-[#1E1B2E]" strokeWidth={2} />
+                  </span>
+                  <span className="text-[11px] leading-tight text-[#1E1B2E] text-center">
+                    Paylaş
+                  </span>
+                </button>
+
                 {/* 1. Bahsedilmeler */}
                 <button
                   type="button"
@@ -1389,7 +1496,7 @@ export function StoryViewerModal({
                   className="w-full h-10 px-3.5 text-xs bg-[#F5F5F9] border border-[#E6E6EE] focus:border-[#34237A] focus:bg-white rounded-xl outline-none"
                 />
                 <p className="text-[11px] text-[#7B7891] px-0.5">
-                  YouTube, Spotify, TikTok (tam video linki) veya doğrudan ses (.mp3/.m4a) bağlantısı yapıştırabilirsin.
+                  YouTube, Spotify, TikTok (tam video linki) veya doğrudan ses (.mp3/.m4a) bağlantısı yapıştırabilirsiniz.
                 </p>
                 <button
                   type="button"

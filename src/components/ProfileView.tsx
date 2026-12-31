@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Copy,
   Heart,
+  ImagePlus,
   Layers,
   Loader2,
   Lock,
@@ -31,6 +32,8 @@ import type {
   StoryHighlight,
   StoryItem,
 } from '../types';
+import { mapFirestoreError } from '../lib/firestoreErrors';
+import { getProfileBannerPreset } from '../lib/profileBanners';
 import { getStoryThemeClass } from '../lib/storyThemes';
 import {
   deletePost,
@@ -47,7 +50,7 @@ import {
 } from '../services/socialService';
 import { Avatar } from './Avatar';
 import { ConnectionsView, type ConnectionsTab } from './ConnectionsView';
-import { EditProfileView } from './EditProfileView';
+import { EditProfileView, type EditableField } from './EditProfileView';
 import { FindPeopleView } from './FindPeopleView';
 import { PostCard } from './PostCard';
 import { ProfileQrModal } from './ProfileQrModal';
@@ -109,6 +112,7 @@ export function ProfileView({
 
   // Edit profile view state
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editInitialField, setEditInitialField] = useState<EditableField>(null);
 
   // Quick sheets & modals
   const [menuOpen, setMenuOpen] = useState(false);
@@ -178,9 +182,11 @@ export function ProfileView({
           profile.uid,
         );
         if (active) setLikedIds(liked);
-      } catch {
+      } catch (err) {
         if (active) {
-          setProfileError('Profil içerikleri yüklenirken bir bağlantı sorunu oluştu.');
+          setProfileError(
+            mapFirestoreError(err, 'Profil içerikleri yüklenirken bir bağlantı sorunu oluştu.'),
+          );
         }
       } finally {
         if (active) setLoadingPosts(false);
@@ -218,6 +224,13 @@ export function ProfileView({
 
   const openEditProfile = () => {
     setMenuOpen(false);
+    setEditInitialField(null);
+    setEditModalOpen(true);
+  };
+
+  const openEditBanner = () => {
+    setMenuOpen(false);
+    setEditInitialField('banner');
     setEditModalOpen(true);
   };
 
@@ -234,8 +247,8 @@ export function ProfileView({
     try {
       await deleteStoryHighlight(highlightId);
       setHighlights((prev) => prev.filter((item) => item.id !== highlightId));
-    } catch {
-      setProfileError('Öne çıkan silinemedi. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setProfileError(mapFirestoreError(err, 'Öne çıkan silinemedi. Lütfen tekrar deneyin.'));
     } finally {
       setDeletingHighlightId(null);
     }
@@ -327,6 +340,14 @@ export function ProfileView({
     { id: 'likes', label: 'Beğeniler', icon: Heart },
   ];
 
+  const bannerValue = profile.bannerURL ?? '';
+  const bannerPreset = getProfileBannerPreset(bannerValue);
+  const hasBanner = Boolean(bannerValue);
+  const hasImageBanner = Boolean(bannerValue && !bannerPreset);
+  const topIconClass = hasBanner
+    ? 'bg-black/30 hover:bg-black/45 text-white backdrop-blur-xs'
+    : 'text-[#12101A] hover:bg-[#F5F5F9]';
+
   return (
     <div className="bg-white min-h-[calc(100vh-88px)] flex flex-col">
       {toast && (
@@ -334,53 +355,81 @@ export function ProfileView({
           {toast}
         </div>
       )}
-      {/* Minimal White Top Action Bar */}
-      <header className="h-14 px-3 sm:px-5 flex items-center justify-between shrink-0 bg-white">
-        <button
-          type="button"
-          onClick={() => setFindPeopleOpen(true)}
-          aria-label="Kişileri bulun"
-          title="Kişileri bulun"
-          className="relative w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+      <div className="relative">
+        {hasBanner && (
+          <div
+            aria-hidden="true"
+            className="absolute top-0 inset-x-0 h-[185px] overflow-hidden pointer-events-none select-none"
+          >
+            {bannerPreset ? (
+              <div className={`w-full h-full ${bannerPreset.className}`} />
+            ) : hasImageBanner ? (
+              <img
+                src={bannerValue}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : null}
+            <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-white" />
+          </div>
+        )}
+
+        {/* Top Action Bar */}
+        <header
+          className={`relative z-20 h-14 px-3 sm:px-5 flex items-center justify-between shrink-0 ${
+            hasBanner ? 'bg-transparent' : 'bg-white'
+          }`}
         >
-          <UserPlus className="w-[22px] h-[22px]" strokeWidth={1.9} />
-        </button>
-
-        <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setQrOpen(true)}
-            aria-label="Profil QR kodu"
-            title="Profil QR kodu"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+            onClick={() => setFindPeopleOpen(true)}
+            aria-label="Kişileri bulun"
+            title="Kişileri bulun"
+            className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${topIconClass}`}
           >
-            <QrCode className="w-[21px] h-[21px]" strokeWidth={1.9} />
+            <UserPlus className="w-[22px] h-[22px]" strokeWidth={1.9} />
           </button>
 
-          <button
-            type="button"
-            onClick={() => void handleShareProfile()}
-            aria-label="Profili paylaş"
-            title="Profil bağlantısını kopyala"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
-          >
-            <Share2 className="w-[21px] h-[21px]" strokeWidth={1.9} />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setQrOpen(true)}
+              aria-label="Profil QR kodu"
+              title="Profil QR kodu"
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${topIconClass}`}
+            >
+              <QrCode className="w-[21px] h-[21px]" strokeWidth={1.9} />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Menü"
-            title="Menü"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
-          >
-            <Menu className="w-[22px] h-[22px]" strokeWidth={2} />
-          </button>
-        </div>
-      </header>
+            <button
+              type="button"
+              onClick={() => void handleShareProfile()}
+              aria-label="Profili paylaş"
+              title="Profil bağlantısını kopyala"
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${topIconClass}`}
+            >
+              <Share2 className="w-[21px] h-[21px]" strokeWidth={1.9} />
+            </button>
 
-      {/* Centered Identity Stack */}
-      <div className="px-4 pt-1 pb-5 flex flex-col items-center text-center">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Menü"
+              title="Menü"
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${topIconClass}`}
+            >
+              <Menu className="w-[22px] h-[22px]" strokeWidth={2} />
+            </button>
+          </div>
+        </header>
+
+        {/* Centered Identity Stack */}
+        <div
+          className={`relative z-10 px-4 pb-5 flex flex-col items-center text-center ${
+            hasBanner ? 'pt-3' : 'pt-1'
+          }`}
+        >
         {/* Thought-Bubble Note */}
         <button
           type="button"
@@ -528,6 +577,7 @@ export function ProfileView({
             </button>
           )}
         </div>
+      </div>
       </div>
 
       {/* 5-Icon Content Tab Bar */}
@@ -686,7 +736,7 @@ export function ProfileView({
         ) : activeTab === 'private' ? (
           privateStories.length === 0 ? (
             <p className="py-12 text-center text-[13px] text-[#8A889E]">
-              Başka sonuç yok
+              Henüz özel hikâyeniz yok.
             </p>
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-[2px] pt-[2px]">
@@ -719,7 +769,7 @@ export function ProfileView({
         ) : activeTab === 'stories' ? (
           myStories.length === 0 ? (
             <p className="py-12 text-center text-[13px] text-[#8A889E]">
-              Başka sonuç yok
+              Henüz hikâyeniz yok.
             </p>
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-[2px] pt-[2px]">
@@ -751,7 +801,7 @@ export function ProfileView({
         ) : activeTab === 'saved' ? (
           highlights.length === 0 ? (
             <p className="py-12 text-center text-[13px] text-[#8A889E]">
-              Başka sonuç yok
+              Henüz öne çıkan hikâyeniz yok.
             </p>
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-[2px] pt-[2px]">
@@ -789,7 +839,7 @@ export function ProfileView({
           )
         ) : likedPosts.length === 0 ? (
           <p className="py-12 text-center text-[13px] text-[#8A889E]">
-            Başka sonuç yok
+            Henüz beğendiğiniz gönderi yok.
           </p>
         ) : (
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-[2px] pt-[2px]">
@@ -927,6 +977,14 @@ export function ProfileView({
             </button>
             <button
               type="button"
+              onClick={openEditBanner}
+              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
+            >
+              <ImagePlus className="w-4 h-4" />
+              Arka planı değiştir
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setMenuOpen(false);
                 setStoryComposerOpen(true);
@@ -935,6 +993,28 @@ export function ProfileView({
             >
               <Plus className="w-4 h-4" />
               Hikâyeye ekle
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setFindPeopleOpen(true);
+              }}
+              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              Kişileri bulun
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                void handleShareProfile();
+              }}
+              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
+            >
+              <Copy className="w-4 h-4" />
+              Profil bağlantısını kopyala
             </button>
             <div className="px-2.5 py-2 text-xs text-[#7B7891] space-y-1 border-t border-[#F0F0F5] mt-1 pt-3">
               <p className="inline-flex items-center gap-1.5">
@@ -996,7 +1076,11 @@ export function ProfileView({
       {editModalOpen && (
         <EditProfileView
           profile={profile}
-          onClose={() => setEditModalOpen(false)}
+          initialField={editInitialField}
+          onClose={() => {
+            setEditModalOpen(false);
+            setEditInitialField(null);
+          }}
           onProfileUpdated={onProfileUpdated}
         />
       )}
@@ -1038,6 +1122,9 @@ export function ProfileView({
             setStoryViewerList((prev) =>
               prev.map((s) => (s.id === updated.id ? updated : s)),
             );
+          }}
+          onStoryCreated={(created) => {
+            setMyStories((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
           }}
           onHighlightCreated={(created) => {
             setHighlights((prev) => [created, ...prev.filter((h) => h.id !== created.id)]);

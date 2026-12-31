@@ -22,7 +22,7 @@ import authHeroImg from '../assets/images/auth_hero_community_1798661966442.jpg'
 type AuthMode = 'login' | 'register' | 'reset';
 type IntroPhase = 'show' | 'exit' | 'done';
 
-const PENDING_PROFILE_KEY = 'mecra_pending_onboarding';
+const PENDING_PROFILE_KEY = 'orbit_pending_onboarding';
 
 function GoogleMark() {
   return (
@@ -256,7 +256,7 @@ export function AuthScreen() {
             Sade paylaşımlar, gerçek sohbetler.
           </h1>
           <p className="text-[15px] text-indigo-100/90 leading-relaxed">
-            Gürültüden uzak bir alanda düşüncelerini paylaş ve toplulukla buluş.
+            Gürültüden uzak bir alanda düşüncelerinizi paylaşın ve toplulukla buluşun.
           </p>
         </div>
       </div>
@@ -283,7 +283,7 @@ export function AuthScreen() {
               <div className="absolute -inset-1 rounded-[20px] bg-gradient-to-tr from-[#34237A]/20 to-[#E56B2E]/20 blur-sm opacity-75 group-hover:opacity-100 transition-opacity" />
               <img
                 src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
-                alt="Logo"
+                alt="Orbit Sohbet"
                 className="relative w-16 h-16 rounded-2xl object-cover ring-4 ring-white shadow-md transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-2"
               />
             </div>
@@ -486,7 +486,7 @@ export function AuthScreen() {
               </button>
 
               <p className="mt-6 pt-5 border-t border-[#EBEBF2] text-center text-[13px] text-[#6B6880]">
-                {mode === 'login' ? 'Hesabın yok mu?' : 'Zaten hesabın var mı?'}{' '}
+                {mode === 'login' ? 'Hesabınız yok mu?' : 'Zaten hesabınız var mı?'}{' '}
                 <button
                   type="button"
                   onClick={() => switchMode(mode === 'login' ? 'register' : 'login')}
