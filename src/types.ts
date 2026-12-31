@@ -34,6 +34,7 @@ export interface PublicProfile {
   updatedAt: Timestamp;
   displayNameUpdatedAt?: Timestamp;
   usernameUpdatedAt?: Timestamp;
+  profileViewsEnabled?: boolean;
 }
 
 export interface PostItem {
@@ -48,6 +49,29 @@ export interface PostItem {
   likesCount: number;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+}
+
+export interface PostComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorUsername: string;
+  authorPhotoURL: string;
+  text: string;
+  likesCount: number;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface ProfileViewRecord {
+  id: string;
+  viewerId: string;
+  targetUid: string;
+  viewerName: string;
+  viewerUsername: string;
+  viewerPhotoURL: string;
+  viewedAt: Timestamp | null;
 }
 
 export interface GroupChat {

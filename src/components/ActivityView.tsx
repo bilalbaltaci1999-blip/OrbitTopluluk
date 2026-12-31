@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -137,8 +137,11 @@ export function ActivityView({
   const [storyComposerOpen, setStoryComposerOpen] = useState(false);
   const [viewingAuthorId, setViewingAuthorId] = useState<string | null>(null);
 
+  const requestIdRef = useRef(0);
+
   const loadAll = useCallback(
     async (isRefresh = false) => {
+      const requestId = ++requestIdRef.current;
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       setLoadError(null);
@@ -155,45 +158,64 @@ export function ActivityView({
           followingList,
           followerList,
         ] = await Promise.all([
-          fetchUserPosts(profile.uid),
-          fetchPublicMembers(),
-          fetchPublicPosts('Tümü'),
-          fetchUserChats(profile.uid),
-          fetchPublicStories(),
+          fetchUserPosts(profile.uid).catch(() => null),
+          fetchPublicMembers().catch(() => null),
+          fetchPublicPosts('Tümü').catch(() => null),
+          fetchUserChats(profile.uid).catch(() => null),
+          fetchPublicStories().catch(() => null),
           fetchFriendsStories(profile.uid).catch(() => [] as StoryItem[]),
           fetchCloseFriendsStories(profile.uid).catch(() => [] as StoryItem[]),
-          fetchMyStories(profile.uid),
+          fetchMyStories(profile.uid).catch(() => null),
           fetchFollowingRelations(profile.uid).catch(() => [] as FollowRelation[]),
           fetchFollowerRelations(profile.uid).catch(() => [] as FollowRelation[]),
         ]);
+        if (requestId !== requestIdRef.current) return;
+
+        if (
+          userList === null &&
+          memberList === null &&
+          allPosts === null &&
+          chatList === null
+        ) {
+          setLoadError('Gelen kutusu yüklenirken bir bağlantı sorunu oluştu.');
+          return;
+        }
+
         const followingSet = new Set(followingList.map((r) => r.followingId));
         const mutualUidSet = new Set(
           followerList
             .map((r) => r.followerId)
             .filter((uid) => followingSet.has(uid)),
         );
-        const mergedStoriesMap = new Map<string, StoryItem>();
-        for (const item of publicStories) mergedStoriesMap.set(item.id, item);
-        for (const item of friendsStories) {
-          if (item.authorId === profile.uid || mutualUidSet.has(item.authorId)) {
-            mergedStoriesMap.set(item.id, item);
+        if (publicStories !== null || ownStories !== null) {
+          const mergedStoriesMap = new Map<string, StoryItem>();
+          for (const item of publicStories ?? []) mergedStoriesMap.set(item.id, item);
+          for (const item of friendsStories) {
+            if (item.authorId === profile.uid || mutualUidSet.has(item.authorId)) {
+              mergedStoriesMap.set(item.id, item);
+            }
           }
+          for (const item of closeFriendsStories) mergedStoriesMap.set(item.id, item);
+          for (const item of ownStories ?? []) mergedStoriesMap.set(item.id, item);
+          const mergedStories = Array.from(mergedStoriesMap.values()).sort(
+            (a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0),
+          );
+          setStories(mergedStories);
         }
-        for (const item of closeFriendsStories) mergedStoriesMap.set(item.id, item);
-        for (const item of ownStories) mergedStoriesMap.set(item.id, item);
-        const mergedStories = Array.from(mergedStoriesMap.values()).sort(
-          (a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0),
-        );
-        setMyPosts(userList);
-        setMembers(memberList.filter((m) => m.uid !== profile.uid));
-        setPublicPosts(allPosts.filter((p) => p.authorId !== profile.uid));
-        setChats(chatList);
-        setStories(mergedStories);
+
+        if (userList !== null) setMyPosts(userList);
+        if (memberList !== null) setMembers(memberList.filter((m) => m.uid !== profile.uid));
+        if (allPosts !== null) setPublicPosts(allPosts.filter((p) => p.authorId !== profile.uid));
+        if (chatList !== null) setChats(chatList);
       } catch {
-        setLoadError('Gelen kutusu yüklenirken bir bağlantı sorunu oluştu.');
+        if (requestId === requestIdRef.current) {
+          setLoadError('Gelen kutusu yüklenirken bir bağlantı sorunu oluştu.');
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (requestId === requestIdRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [profile.uid],
@@ -201,6 +223,9 @@ export function ActivityView({
 
   useEffect(() => {
     void loadAll(false);
+    return () => {
+      requestIdRef.current += 1;
+    };
   }, [loadAll]);
 
   // Remove stories from inbox strip and delete own expired ones right at 24 hours

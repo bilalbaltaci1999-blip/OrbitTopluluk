@@ -1,34 +1,33 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { RefreshCw } from 'lucide-react';
 import { auth } from './firebase';
 import { mapFirestoreError } from './lib/firestoreErrors';
 import {
   deletePost,
+  fetchFollowingRelations,
   fetchPublicPosts,
   fetchUserLikedPostIds,
   fetchUserProfile,
+  followMember,
   togglePostLike,
-  updatePost,
+  unfollowMember,
 } from './services/socialService';
-import {
-  POST_CATEGORIES,
-  type AppView,
-  type PostCategory,
-  type PostItem,
-  type PublicProfile,
+import type {
+  AppView,
+  PostCategory,
+  PostItem,
+  PublicProfile,
 } from './types';
 import { AuthScreen } from './components/AuthScreen';
 import { VerifyEmailScreen } from './components/VerifyEmailScreen';
 import { OnboardingScreen } from './components/OnboardingScreen';
-import { PostComposer } from './components/PostComposer';
-import { PostCard } from './components/PostCard';
 import { ProfileView } from './components/ProfileView';
 import { MembersView } from './components/MembersView';
 import { ActivityView } from './components/ActivityView';
 import { MobileBottomNav } from './components/MobileBottomNav';
-
-const FILTER_OPTIONS: Array<PostCategory | 'Tümü'> = ['Tümü', ...POST_CATEGORIES];
+import { Avatar } from './components/Avatar';
+import { VerticalFeedView, type FeedScope } from './components/VerticalFeedView';
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -41,12 +40,20 @@ export default function App() {
   const [profile, setProfile] = useState<PublicProfile | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>('feed');
+  const [feedScope, setFeedScope] = useState<FeedScope>('foryou');
   const [activeCategory, setActiveCategory] = useState<PostCategory | 'Tümü'>('Tümü');
+  const [feedSearchQuery, setFeedSearchQuery] = useState('');
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  const [followingIds, setFollowingIds] = useState<Set<string>>(new Set());
   const [feedLoading, setFeedLoading] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+
+  const feedRequestIdRef = useRef(0);
+  const userUid = user?.uid ?? null;
+  const userVerified = Boolean(user?.emailVerified);
+  const profileUid = profile?.uid ?? null;
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
@@ -57,6 +64,7 @@ export default function App() {
         setProfileError(null);
         setPosts([]);
         setLikedIds(new Set());
+        setFollowingIds(new Set());
         setChatOpen(false);
         setActiveView('feed');
       }
@@ -65,14 +73,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authReady || !user || !user.emailVerified) return;
+    if (!authReady || !userUid || !userVerified) return;
 
     let cancelled = false;
     const loadProfile = async () => {
       setProfileLoading(true);
       setProfileError(null);
       try {
-        const fetched = await fetchUserProfile(user.uid);
+        const fetched = await fetchUserProfile(userUid);
         if (!cancelled) setProfile(fetched);
       } catch (err) {
         if (!cancelled) {
@@ -91,36 +99,55 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, verificationTick, profileRetryTick]);
+  }, [authReady, userUid, userVerified, verificationTick, profileRetryTick]);
 
   const loadFeed = useCallback(async () => {
-    if (!user || !profile) return;
+    if (!userUid || !profileUid) return;
+    const reqId = ++feedRequestIdRef.current;
     setFeedLoading(true);
     setFeedError(null);
     try {
-      const list = await fetchPublicPosts(activeCategory);
+      const [list, followingList] = await Promise.all([
+        fetchPublicPosts(activeCategory),
+        fetchFollowingRelations(userUid).catch(() => null),
+      ]);
+      if (reqId !== feedRequestIdRef.current) return;
       setPosts(list);
+      if (followingList !== null) {
+        setFollowingIds(new Set(followingList.map((r) => r.followingId)));
+      }
       const liked = await fetchUserLikedPostIds(
         list.map((p) => p.id),
-        user.uid,
-      );
+        userUid,
+      ).catch(() => new Set<string>());
+      if (reqId !== feedRequestIdRef.current) return;
       setLikedIds(liked);
     } catch (err) {
-      setFeedError(mapFirestoreError(err, 'Akış yüklenirken bir sorun oluştu. Lütfen tekrar deneyin.'));
+      if (reqId === feedRequestIdRef.current) {
+        setFeedError(
+          mapFirestoreError(err, 'Akış yüklenirken bir sorun oluştu. Lütfen tekrar deneyin.'),
+        );
+      }
     } finally {
-      setFeedLoading(false);
+      if (reqId === feedRequestIdRef.current) {
+        setFeedLoading(false);
+      }
     }
-  }, [user, profile, activeCategory]);
+  }, [userUid, profileUid, activeCategory]);
 
   useEffect(() => {
-    if (!profile || activeView !== 'feed') return;
+    if (!profileUid || activeView !== 'feed') return;
     void loadFeed();
-  }, [profile, activeView, activeCategory, loadFeed]);
+  }, [profileUid, activeView, loadFeed]);
 
   const handleToggleLike = async (post: PostItem) => {
-    if (!user) return;
+    if (!userUid) return;
     const currentlyLiked = likedIds.has(post.id);
-    const nextLiked = await togglePostLike({ postId: post.id, uid: user.uid, currentlyLiked });
+    const nextLiked = await togglePostLike({
+      postId: post.id,
+      uid: userUid,
+      currentlyLiked,
+    });
     setLikedIds((prev) => {
       const copy = new Set(prev);
       if (nextLiked) copy.add(post.id);
@@ -136,27 +163,39 @@ export default function App() {
     );
   };
 
-  const handleEditPost = async (post: PostItem, content: string, category: PostCategory) => {
-    await updatePost({ postId: post.id, content, category });
-    setPosts((prev) => {
-      const next = prev.map((item) =>
-        item.id === post.id ? { ...item, content, category } : item,
-      );
-      if (activeCategory !== 'Tümü' && category !== activeCategory) {
-        return next.filter((item) => item.id !== post.id);
-      }
-      return next;
-    });
+  const handleToggleFollow = async (targetUid: string) => {
+    if (!userUid || targetUid === userUid) return;
+    const isCurrentlyFollowing = followingIds.has(targetUid);
+    if (isCurrentlyFollowing) {
+      await unfollowMember(userUid, targetUid);
+      setFollowingIds((prev) => {
+        const copy = new Set(prev);
+        copy.delete(targetUid);
+        return copy;
+      });
+    } else {
+      await followMember(userUid, targetUid);
+      setFollowingIds((prev) => {
+        const copy = new Set(prev);
+        copy.add(targetUid);
+        return copy;
+      });
+    }
   };
 
   const handleDeletePost = async (post: PostItem) => {
-    if (!user) return;
-    await deletePost(post.id, user.uid);
+    if (!userUid) return;
+    await deletePost(post.id, userUid);
     setPosts((prev) => prev.filter((item) => item.id !== post.id));
     setProfile((prev) =>
       prev ? { ...prev, postsCount: Math.max(0, prev.postsCount - 1) } : prev,
     );
   };
+
+  const isVerticalFeed = activeView === 'feed';
+
+  const feedLikedIds = useMemo(() => likedIds, [likedIds]);
+  const feedFollowingIds = useMemo(() => followingIds, [followingIds]);
 
   if (!authReady || profileLoading) {
     return (
@@ -237,116 +276,92 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col pb-24 ${
-        activeView === 'profile' ? 'bg-white' : 'bg-[#F5F5F9]'
+      className={`min-h-screen flex flex-col ${
+        isVerticalFeed
+          ? 'bg-[#0F0B20] lg:bg-[#F5F5F9] pb-[calc(58px+env(safe-area-inset-bottom))] lg:pb-20'
+          : activeView === 'profile'
+            ? 'bg-white pb-[calc(64px+env(safe-area-inset-bottom))]'
+            : 'bg-[#F5F5F9] pb-[calc(70px+env(safe-area-inset-bottom))]'
       }`}
     >
       {/* Main Content */}
       <main
         className={
-          activeView === 'profile'
-            ? 'w-full flex-1'
-            : 'w-full max-w-[720px] mx-auto px-4 sm:px-6 pt-6 flex-1'
+          isVerticalFeed
+            ? 'w-full max-w-[1120px] mx-auto flex-1 px-0 pt-0 lg:px-6 lg:pt-5'
+            : activeView === 'profile'
+              ? 'w-full flex-1'
+              : 'w-full max-w-[720px] mx-auto px-4 sm:px-6 pt-6 flex-1'
         }
       >
-        {/* Center workspace column */}
-        <div className={activeView === 'profile' ? 'w-full' : 'w-full space-y-5'}>
-            {activeView === 'feed' && (
-              <>
-                <PostComposer
-                  profile={profile}
-                  onPostCreated={(newPost) => {
-                    if (activeCategory === 'Tümü' || activeCategory === newPost.category) {
-                      setPosts((prev) => [newPost, ...prev]);
-                    } else {
-                      setActiveCategory('Tümü');
-                    }
-                    setProfile((prev) =>
-                      prev ? { ...prev, postsCount: prev.postsCount + 1 } : prev,
-                    );
-                  }}
-                />
-
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-1 p-1 bg-[#EBEBF2] rounded-xl overflow-x-auto">
-                    {FILTER_OPTIONS.map((option) => (
-                      <button
-                        key={option}
-                        type="button"
-                        onClick={() => setActiveCategory(option)}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          activeCategory === option
-                            ? 'bg-white text-[#1E1B2E] shadow-xs'
-                            : 'text-[#6B6880] hover:text-[#1E1B2E]'
-                        }`}
-                      >
-                        {option}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void loadFeed()}
-                    disabled={feedLoading}
-                    aria-label="Akışı yenile"
-                    className="h-9 w-9 flex items-center justify-center text-[#6B6880] hover:text-[#1E1B2E] bg-white border border-[#E6E6EE] rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-4 h-4 ${feedLoading ? 'animate-spin' : ''}`} />
-                  </button>
-                </div>
-
-                {feedError && (
-                  <div className="bg-red-50 border border-red-200/80 rounded-2xl p-5 text-[13px] text-red-800">
-                    {feedError}
-                  </div>
-                )}
-
-                {feedLoading && posts.length === 0 ? (
-                  <div className="space-y-4">
-                    {[1, 2, 3].map((n) => (
-                      <div
-                        key={n}
-                        className="bg-white border border-[#E6E6EE] rounded-2xl p-6 animate-pulse"
-                      >
-                        <div className="flex items-center gap-3 mb-4">
-                          <div className="w-10 h-10 rounded-full bg-[#EBEBF2]" />
-                          <div className="space-y-2 flex-1">
-                            <div className="h-3.5 w-32 bg-[#EBEBF2] rounded" />
-                            <div className="h-3 w-24 bg-[#F5F5F9] rounded" />
-                          </div>
-                        </div>
-                        <div className="space-y-2">
-                          <div className="h-3.5 w-full bg-[#F5F5F9] rounded" />
-                          <div className="h-3.5 w-3/4 bg-[#F5F5F9] rounded" />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : posts.length === 0 ? (
-                  <div className="bg-white border border-[#E6E6EE] rounded-2xl p-10 text-center">
-                    <h3 className="font-display text-lg font-semibold text-[#1E1B2E] mb-1">
-                      Bu kategoride henüz paylaşım yok
-                    </h3>
-                    <p className="text-[13px] text-[#6B6880]">
-                      İlk gönderiyi yukarıdaki alandan paylaşarak sohbeti başlat.
+        <div
+          className={
+            isVerticalFeed
+              ? 'grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-7 items-start'
+              : activeView === 'profile'
+                ? 'w-full'
+                : 'w-full space-y-5'
+          }
+        >
+          {/* Desktop profile summary rail on home feed */}
+          {isVerticalFeed && (
+            <aside className="hidden lg:block sticky top-5">
+              <div className="bg-white border border-[#E6E6EE] rounded-2xl p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <Avatar name={profile.displayName} src={profile.photoURL} size="lg" />
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-semibold text-[#1E1B2E] truncate">
+                      {profile.displayName}
+                    </h2>
+                    <p className="text-xs font-mono text-[#7B7891] truncate">
+                      @{profile.username}
                     </p>
                   </div>
-                ) : (
-                  <div className="space-y-4">
-                    {posts.map((post) => (
-                      <PostCard
-                        key={post.id}
-                        post={post}
-                        currentUserId={profile.uid}
-                        isLiked={likedIds.has(post.id)}
-                        onToggleLike={handleToggleLike}
-                        onEdit={handleEditPost}
-                        onDelete={handleDeletePost}
-                      />
-                    ))}
-                  </div>
+                </div>
+                {profile.bio && (
+                  <p className="text-[13px] text-[#4E4B63] leading-relaxed mb-4 break-words">
+                    {profile.bio}
+                  </p>
                 )}
-              </>
+                <div className="pt-4 border-t border-[#EBEBF2] flex items-center justify-between text-xs text-[#6B6880]">
+                  <span>Paylaşım</span>
+                  <span className="font-semibold text-[#1E1B2E] tabular-nums">
+                    {Math.max(0, profile.postsCount)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('profile')}
+                  className="w-full h-9 mt-4 px-3 text-xs font-medium text-[#34237A] bg-[#F3F1FA] hover:bg-[#E7E3F5] rounded-xl transition-colors cursor-pointer"
+                >
+                  Profili Görüntüle
+                </button>
+              </div>
+            </aside>
+          )}
+
+          {/* Center workspace column */}
+          <div className={isVerticalFeed ? 'w-full lg:max-w-[500px] lg:mx-auto' : 'w-full'}>
+            {activeView === 'feed' && (
+              <VerticalFeedView
+                posts={posts}
+                currentUser={profile}
+                likedIds={feedLikedIds}
+                followingIds={feedFollowingIds}
+                feedScope={feedScope}
+                activeCategory={activeCategory}
+                searchQuery={feedSearchQuery}
+                loading={feedLoading}
+                error={feedError}
+                onChangeScope={setFeedScope}
+                onChangeCategory={setActiveCategory}
+                onChangeSearch={setFeedSearchQuery}
+                onToggleLike={handleToggleLike}
+                onToggleFollow={handleToggleFollow}
+                onDeletePost={handleDeletePost}
+                onRefresh={() => void loadFeed()}
+                onGoToMembers={() => setActiveView('members')}
+              />
             )}
 
             {activeView === 'members' && <MembersView currentUserId={profile.uid} />}
@@ -365,7 +380,20 @@ export default function App() {
               <ProfileView
                 profile={profile}
                 userEmail={user.email}
-                onProfileUpdated={(next) => setProfile(next)}
+                onProfileUpdated={(next) => {
+                  setProfile(next);
+                  setPosts((prev) =>
+                    prev.map((item) =>
+                      item.authorId === next.uid
+                        ? {
+                            ...item,
+                            authorName: next.displayName,
+                            authorPhotoURL: next.photoURL,
+                          }
+                        : item,
+                    ),
+                  );
+                }}
                 onSignOut={() => void signOut(auth)}
                 onPostsCountDelta={(delta) =>
                   setProfile((prev) =>
@@ -374,6 +402,7 @@ export default function App() {
                 }
               />
             )}
+          </div>
         </div>
       </main>
 

@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Eye,
   Heart,
   ImagePlus,
   Layers,
@@ -66,6 +67,7 @@ import { EditProfileView, type EditableField } from './EditProfileView';
 import { FindPeopleView } from './FindPeopleView';
 import { PostCard } from './PostCard';
 import { ProfileQrModal } from './ProfileQrModal';
+import { ProfileViewsView } from './ProfileViewsView';
 import { StoryComposerModal } from './StoryComposerModal';
 import { StoryViewerModal } from './StoryViewerModal';
 
@@ -107,6 +109,7 @@ export function ProfileView({
   const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
   const [connectionsTab, setConnectionsTab] = useState<ConnectionsTab | null>(null);
   const [findPeopleOpen, setFindPeopleOpen] = useState(false);
+  const [profileViewsOpen, setProfileViewsOpen] = useState(false);
 
   // Real Firestore data
   const [posts, setPosts] = useState<PostItem[]>([]);
@@ -183,6 +186,7 @@ export function ProfileView({
       setLoadingPosts(true);
       setProfileError(null);
       try {
+        let postsErr: unknown = null;
         const [
           list,
           publicList,
@@ -192,27 +196,43 @@ export function ProfileView({
           followingList,
           followerList,
         ] = await Promise.all([
-          fetchUserPosts(profile.uid),
-          fetchPublicPosts('Tümü').catch(() => [] as PostItem[]),
-          fetchUserHighlights(profile.uid).catch(() => [] as StoryHighlight[]),
-          fetchMyStories(profile.uid).catch(() => [] as StoryItem[]),
-          fetchPublicMembers().catch(() => [] as PublicProfile[]),
-          fetchFollowingRelations(profile.uid).catch(() => [] as FollowRelation[]),
-          fetchFollowerRelations(profile.uid).catch(() => [] as FollowRelation[]),
+          fetchUserPosts(profile.uid).catch((err) => {
+            postsErr = err;
+            return null as PostItem[] | null;
+          }),
+          fetchPublicPosts('Tümü').catch(() => null as PostItem[] | null),
+          fetchUserHighlights(profile.uid).catch(() => null as StoryHighlight[] | null),
+          fetchMyStories(profile.uid).catch(() => null as StoryItem[] | null),
+          fetchPublicMembers().catch(() => null as PublicProfile[] | null),
+          fetchFollowingRelations(profile.uid).catch(() => null as FollowRelation[] | null),
+          fetchFollowerRelations(profile.uid).catch(() => null as FollowRelation[] | null),
         ]);
         if (!active) return;
-        setPosts(list);
-        setPublicPosts(publicList);
-        setHighlights(highlightList);
-        setMyStories(storyList);
-        setMembers(memberList.filter((m) => m.uid !== profile.uid));
-        setFollowingRelations(followingList);
-        setFollowerRelations(followerList);
+
+        if (list !== null) setPosts(list);
+        if (publicList !== null) setPublicPosts(publicList);
+        if (highlightList !== null) setHighlights(highlightList);
+        if (storyList !== null) setMyStories(storyList);
+        if (memberList !== null) setMembers(memberList.filter((m) => m.uid !== profile.uid));
+        if (followingList !== null) setFollowingRelations(followingList);
+        if (followerList !== null) setFollowerRelations(followerList);
+
+        if (postsErr) {
+          setProfileError(
+            mapFirestoreError(postsErr, 'Profil içerikleri yüklenirken bir bağlantı sorunu oluştu.'),
+          );
+        }
+
         const allIds = Array.from(
-          new Set([...list.map((p) => p.id), ...publicList.map((p) => p.id)]),
+          new Set([
+            ...(list ?? []).map((p) => p.id),
+            ...(publicList ?? []).map((p) => p.id),
+          ]),
         );
-        const liked = await fetchUserLikedPostIds(allIds, profile.uid);
-        if (active) setLikedIds(liked);
+        if (allIds.length > 0) {
+          const liked = await fetchUserLikedPostIds(allIds, profile.uid).catch(() => null);
+          if (active && liked !== null) setLikedIds(liked);
+        }
       } catch (err) {
         if (active) {
           setProfileError(
@@ -433,6 +453,16 @@ export function ProfileView({
           </button>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setProfileViewsOpen(true)}
+              aria-label="Profil görüntülemeleri"
+              title="Profil görüntülemeleri"
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${topIconClass}`}
+            >
+              <Eye className="w-[21px] h-[21px]" strokeWidth={1.9} />
+            </button>
+
             <button
               type="button"
               onClick={() => setQrOpen(true)}
@@ -1055,6 +1085,17 @@ export function ProfileView({
               type="button"
               onClick={() => {
                 setMenuOpen(false);
+                setProfileViewsOpen(true);
+              }}
+              className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
+            >
+              <Eye className="w-4 h-4" />
+              Profil görüntülemeleri
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
                 setFindPeopleOpen(true);
               }}
               className="w-full py-3 px-2.5 flex items-center gap-3 text-sm font-medium text-[#1E1B2E] hover:bg-[#F5F5F9] rounded-xl cursor-pointer"
@@ -1122,6 +1163,22 @@ export function ProfileView({
           initialFollowing={followingRelations}
           initialFollowers={followerRelations}
           onClose={() => setFindPeopleOpen(false)}
+          onRelationsChanged={(nextFollowing, nextFollowers) => {
+            setFollowingRelations(nextFollowing);
+            setFollowerRelations(nextFollowers);
+          }}
+        />
+      )}
+
+      {/* Profile Views Full-Screen View (Profil görüntülemeleri) */}
+      {profileViewsOpen && (
+        <ProfileViewsView
+          profile={profile}
+          members={members}
+          initialFollowing={followingRelations}
+          initialFollowers={followerRelations}
+          onClose={() => setProfileViewsOpen(false)}
+          onProfileUpdated={onProfileUpdated}
           onRelationsChanged={(nextFollowing, nextFollowers) => {
             setFollowingRelations(nextFollowing);
             setFollowerRelations(nextFollowers);

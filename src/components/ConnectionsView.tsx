@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Timestamp } from 'firebase/firestore';
 import {
   AlertCircle,
@@ -13,17 +13,21 @@ import {
   UserX,
   X,
 } from 'lucide-react';
-import type { FollowRelation, PublicProfile } from '../types';
+import type { FollowRelation, GroupChat, PostCategory, PostItem, PublicProfile } from '../types';
 import { mapFirestoreError } from '../lib/firestoreErrors';
 import {
   fetchFollowerRelations,
   fetchFollowingRelations,
   fetchPublicMembers,
+  fetchPublicPosts,
   followMember,
+  getOrCreateDirectChat,
+  recordProfileView,
   removeFollower,
   unfollowMember,
 } from '../services/socialService';
 import { Avatar } from './Avatar';
+import { GroupChatView } from './GroupChatView';
 
 export type ConnectionsTab = 'following' | 'followers' | 'friends' | 'suggested';
 type SortOption = 'default' | 'newest' | 'name';
@@ -69,6 +73,10 @@ export function ConnectionsView({
   const [members, setMembers] = useState<PublicProfile[]>(initialMembers);
   const [following, setFollowing] = useState<FollowRelation[]>(initialFollowing);
   const [followers, setFollowers] = useState<FollowRelation[]>(initialFollowers);
+  const [publicPosts, setPublicPosts] = useState<PostItem[]>([]);
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+  const [activeChat, setActiveChat] = useState<GroupChat | null>(null);
+  const [openingChatUid, setOpeningChatUid] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +86,9 @@ export function ConnectionsView({
   const [menuMember, setMenuMember] = useState<PublicProfile | null>(null);
   const [previewMember, setPreviewMember] = useState<PublicProfile | null>(null);
 
+  const onRelationsChangedRef = useRef(onRelationsChanged);
+  onRelationsChangedRef.current = onRelationsChanged;
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 2400);
@@ -85,22 +96,29 @@ export function ConnectionsView({
   }, [toast]);
 
   useEffect(() => {
+    if (!previewMember || previewMember.uid === profile.uid) return;
+    void recordProfileView(profile, previewMember.uid);
+  }, [previewMember, profile]);
+
+  useEffect(() => {
     let active = true;
     const load = async () => {
       setLoading(true);
       setError(null);
       try {
-        const [memberList, followingList, followerList] = await Promise.all([
+        const [memberList, followingList, followerList, postList] = await Promise.all([
           fetchPublicMembers(),
           fetchFollowingRelations(profile.uid),
           fetchFollowerRelations(profile.uid),
+          fetchPublicPosts('Tümü').catch(() => [] as PostItem[]),
         ]);
         if (!active) return;
         const others = memberList.filter((m) => m.uid !== profile.uid);
         setMembers(others);
         setFollowing(followingList);
         setFollowers(followerList);
-        onRelationsChanged(followingList, followerList);
+        setPublicPosts(postList);
+        onRelationsChangedRef.current(followingList, followerList);
       } catch (err) {
         if (!active) return;
         setError(
@@ -117,7 +135,6 @@ export function ConnectionsView({
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.uid]);
 
   const membersById = useMemo(() => {
@@ -163,9 +180,19 @@ export function ConnectionsView({
   );
 
   const suggestedProfiles = useMemo(
-    () => members.filter((m) => !followingIds.has(m.uid)),
-    [members, followingIds],
+    () => members.filter((m) => !followingIds.has(m.uid) && !dismissedIds.has(m.uid)),
+    [members, followingIds, dismissedIds],
   );
+
+  const postsByAuthor = useMemo(() => {
+    const map = new Map<string, PostItem[]>();
+    for (const post of publicPosts) {
+      const existing = map.get(post.authorId) ?? [];
+      if (existing.length < 4) existing.push(post);
+      map.set(post.authorId, existing);
+    }
+    return map;
+  }, [publicPosts]);
 
   const visibleList = useMemo(() => {
     let base: PublicProfile[];
@@ -266,6 +293,35 @@ export function ConnectionsView({
     }
   };
 
+  const handleOpenDirectChat = async (target: PublicProfile) => {
+    if (openingChatUid) return;
+    setError(null);
+    setOpeningChatUid(target.uid);
+    try {
+      const chat = await getOrCreateDirectChat(profile, target);
+      setActiveChat(chat);
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Sohbet başlatılamadı. Lütfen tekrar deneyin.'));
+    } finally {
+      setOpeningChatUid(null);
+    }
+  };
+
+  const getCategoryTileGradient = (category: PostCategory): string => {
+    switch (category) {
+      case 'Tasarım':
+        return 'from-[#312E81] via-[#6D28D9] to-[#BE185D]';
+      case 'Teknoloji':
+        return 'from-[#0F172A] via-[#1E3A8A] to-[#0891B2]';
+      case 'Fotoğraf':
+        return 'from-[#27272A] via-[#52525B] to-[#D97706]';
+      case 'Günlük':
+        return 'from-[#064E3B] via-[#0F766E] to-[#1D4ED8]';
+      default:
+        return 'from-[#1E1B4B] via-[#34237A] to-[#C2410C]';
+    }
+  };
+
   const toggleSelect = (uid: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -355,14 +411,15 @@ export function ConnectionsView({
     }
 
     if (activeTab === 'friends') {
+      const isChatLoading = openingChatUid === member.uid;
       return (
         <button
           type="button"
-          disabled={isBusy}
-          onClick={() => void handleUnfollow(member)}
-          className="h-9 min-w-[96px] px-4 rounded-lg bg-[#F1F1F4] hover:bg-[#E6E6EC] text-[13.5px] font-semibold text-[#12101A] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
+          disabled={isChatLoading}
+          onClick={() => void handleOpenDirectChat(member)}
+          className="h-9 min-w-[84px] px-4 rounded-lg bg-[#F1F1F4] hover:bg-[#E6E6EC] text-[13.5px] font-semibold text-[#12101A] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center"
         >
-          {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Arkadaşlar'}
+          {isChatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Mesaj'}
         </button>
       );
     }
@@ -594,6 +651,98 @@ export function ConnectionsView({
                 </button>
               )}
             </div>
+          ) : activeTab === 'suggested' ? (
+            <div className="mt-3 space-y-5">
+              {visibleList.map((member) => {
+                const hasStory = activeStoryAuthorIds?.has(member.uid) ?? false;
+                const authorPosts = postsByAuthor.get(member.uid) ?? [];
+                const subtitle = member.bio || `@${member.username}`;
+                const nowMs = Date.now();
+                return (
+                  <div key={member.uid} className="space-y-2.5">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMember(member)}
+                        className={`shrink-0 rounded-full cursor-pointer ${
+                          hasStory
+                            ? 'p-[2px] bg-gradient-to-tr from-[#FE2C55] via-[#E1306C] to-[#25F4EE]'
+                            : ''
+                        }`}
+                      >
+                        <div className={hasStory ? 'p-[2px] bg-white rounded-full' : ''}>
+                          <Avatar name={member.displayName} src={member.photoURL} size="md" />
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMember(member)}
+                        className="min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <p className="text-[15px] font-bold text-[#12101A] truncate leading-snug">
+                          {member.displayName}
+                        </p>
+                        <p className="text-[12.5px] text-[#5A576C] truncate leading-snug">
+                          {subtitle}
+                        </p>
+                        <p className="text-[12px] text-[#8A889E] truncate leading-snug">
+                          {followerIds.has(member.uid)
+                            ? 'Seni takip ediyor'
+                            : 'Tanıyor olabileceğiniz kişiler'}
+                        </p>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {renderActionButton(member)}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDismissedIds((prev) => {
+                              const next = new Set(prev);
+                              next.add(member.uid);
+                              return next;
+                            })
+                          }
+                          aria-label={`${member.displayName} önerisini gizle`}
+                          className="w-7 h-9 flex items-center justify-center text-[#8A889E] hover:text-[#12101A] cursor-pointer"
+                        >
+                          <X className="w-4 h-4" strokeWidth={2.1} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {authorPosts.length > 0 && (
+                      <div className="grid grid-cols-4 gap-1">
+                        {authorPosts.slice(0, 4).map((post) => {
+                          const createdMs = post.createdAt?.toMillis?.() ?? 0;
+                          const isRecent = createdMs > 0 && nowMs - createdMs < 72 * 3600 * 1000;
+                          return (
+                            <button
+                              key={post.id}
+                              type="button"
+                              onClick={() => setPreviewMember(member)}
+                              className={`relative aspect-[3/4] rounded-md overflow-hidden bg-gradient-to-br ${getCategoryTileGradient(
+                                post.category,
+                              )} p-2 text-left flex flex-col justify-between cursor-pointer hover:brightness-105 transition`}
+                            >
+                              <p className="text-[10px] leading-snug font-medium text-white/95 line-clamp-4 break-words">
+                                {post.content}
+                              </p>
+                              {isRecent && (
+                                <span className="inline-block self-start px-1.5 py-0.5 rounded bg-black/55 text-[9.5px] font-semibold text-white">
+                                  Yeni
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           ) : (
             <div className="mt-2 divide-y divide-transparent">
               {visibleList.map((member) => {
@@ -656,7 +805,7 @@ export function ConnectionsView({
                       <p className="text-[15px] font-semibold text-[#12101A] truncate leading-snug">
                         {member.displayName}
                       </p>
-                      {activeTab === 'following' && member.postsCount > 0 ? (
+                      {(activeTab === 'following' || activeTab === 'friends') && member.postsCount > 0 ? (
                         <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded bg-[#F1F1F4] text-[11.5px] font-medium text-[#6B6880] leading-none tabular-nums">
                           {member.postsCount} gönderi
                         </span>
@@ -831,6 +980,19 @@ export function ConnectionsView({
               {renderActionButton(previewMember)}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Direct Chat View */}
+      {activeChat && (
+        <div className="fixed inset-0 z-[70] bg-white">
+          <GroupChatView
+            chat={activeChat}
+            profile={profile}
+            members={members}
+            onBack={() => setActiveChat(null)}
+            onChatUpdated={(updated) => setActiveChat(updated)}
+          />
         </div>
       )}
     </div>

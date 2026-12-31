@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { PublicProfile } from '../types';
 import { Avatar } from './Avatar';
+import { QrScannerView } from './QrScannerView';
 
 interface ProfileQrModalProps {
   profile: PublicProfile;
@@ -108,6 +109,7 @@ export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedHandle, setCopiedHandle] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const theme = QR_THEMES[themeIndex] ?? QR_THEMES[0];
@@ -310,10 +312,10 @@ export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            setOptionsOpen(true);
+            setScannerOpen(true);
           }}
-          aria-label="QR seçenekleri"
-          title="İndir veya kopyala"
+          aria-label="QR kodu tara"
+          title="QR kodu tara"
           className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/15 transition-colors cursor-pointer"
         >
           <ScanLine className="w-[22px] h-[22px]" strokeWidth={2} />
@@ -416,8 +418,19 @@ export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
         </div>
       </div>
 
-      {/* Bottom Tap-to-Change Hint */}
-      <footer className="pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-4 text-center shrink-0">
+      {/* Bottom Tap-to-Change Hint + Quick Download */}
+      <footer className="pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-4 text-center shrink-0 flex flex-col items-center gap-2">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOptionsOpen(true);
+          }}
+          className="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-[11.5px] font-semibold text-white/90 inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5" />
+          İndir veya kopyala
+        </button>
         <p className="text-[13px] font-medium text-white/85">
           Tarzı değiştirmek için arka plana dokunun
         </p>
@@ -459,6 +472,15 @@ export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Live QR Scanner View */}
+      {scannerOpen && (
+        <QrScannerView
+          profile={profile}
+          onClose={() => setScannerOpen(false)}
+          onOpenMyQr={() => setScannerOpen(false)}
+        />
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   increment,
@@ -25,7 +26,9 @@ import type {
   FollowRelation,
   GroupChat,
   PostCategory,
+  PostComment,
   PostItem,
+  ProfileViewRecord,
   PublicProfile,
   StoryHighlight,
   StoryItem,
@@ -146,6 +149,7 @@ export async function updateUserProfile(params: {
   bio?: string;
   photoURL?: string;
   bannerURL?: string;
+  profileViewsEnabled?: boolean;
 }): Promise<{ displayNameUpdatedAt?: PublicProfile['displayNameUpdatedAt'] }> {
   const path = `profiles/${params.uid}`;
   const profileRef = doc(db, 'profiles', params.uid);
@@ -192,6 +196,9 @@ export async function updateUserProfile(params: {
       throw new Error('invalid-argument: Arka plan fotoğrafı boyutu çok büyük.');
     }
     payload.bannerURL = trimmedBanner;
+  }
+  if (typeof params.profileViewsEnabled === 'boolean') {
+    payload.profileViewsEnabled = params.profileViewsEnabled;
   }
 
   const maxAttempts = 2;
@@ -961,5 +968,223 @@ export async function removeFollower(
     await deleteDoc(doc(db, 'follows', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function getOrCreateDirectChat(
+  sender: PublicProfile,
+  target: PublicProfile,
+): Promise<GroupChat> {
+  const existingChats = await fetchUserChats(sender.uid);
+  const direct = existingChats.find(
+    (chat) =>
+      chat.memberIds.length === 2 &&
+      chat.memberIds.includes(sender.uid) &&
+      chat.memberIds.includes(target.uid),
+  );
+  if (direct) return direct;
+  return createGroupChat({
+    creator: sender,
+    selectedMembers: [target],
+    customName: target.displayName,
+  });
+}
+
+// --- Post Comments ---
+export async function fetchPostComments(postId: string): Promise<PostComment[]> {
+  const path = `posts/${postId}/comments`;
+  try {
+    const q = query(
+      collection(db, 'posts', postId, 'comments'),
+      orderBy('createdAt', 'desc'),
+      limit(100),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as PostComment);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchPostCommentCounts(postIds: string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  await Promise.all(
+    postIds.map(async (postId) => {
+      try {
+        const snap = await getCountFromServer(collection(db, 'posts', postId, 'comments'));
+        counts.set(postId, snap.data().count);
+      } catch {
+        counts.set(postId, 0);
+      }
+    }),
+  );
+  return counts;
+}
+
+export async function createPostComment(params: {
+  postId: string;
+  author: PublicProfile;
+  text: string;
+}): Promise<PostComment> {
+  const safeText = params.text.trim().slice(0, 500);
+  if (!safeText) throw new Error('Yorum boş olamaz.');
+  const commentRef = doc(collection(db, 'posts', params.postId, 'comments'));
+  const path = `posts/${params.postId}/comments/${commentRef.id}`;
+  try {
+    await setDoc(commentRef, {
+      id: commentRef.id,
+      postId: params.postId,
+      authorId: params.author.uid,
+      authorName: params.author.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX),
+      authorUsername: params.author.username,
+      authorPhotoURL: params.author.photoURL,
+      text: safeText,
+      likesCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const created = await getDoc(commentRef);
+    return created.data() as PostComment;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deletePostComment(postId: string, commentId: string): Promise<void> {
+  const path = `posts/${postId}/comments/${commentId}`;
+  try {
+    await deleteDoc(doc(db, 'posts', postId, 'comments', commentId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchUserLikedCommentIds(
+  postId: string,
+  commentIds: string[],
+  uid: string,
+): Promise<Set<string>> {
+  const liked = new Set<string>();
+  await Promise.all(
+    commentIds.map(async (commentId) => {
+      try {
+        const snap = await getDoc(
+          doc(db, 'posts', postId, 'comments', commentId, 'likes', uid),
+        );
+        if (snap.exists()) liked.add(commentId);
+      } catch {
+        // Ignore single check errors
+      }
+    }),
+  );
+  return liked;
+}
+
+export async function toggleCommentLike(params: {
+  postId: string;
+  commentId: string;
+  uid: string;
+  currentlyLiked: boolean;
+}): Promise<boolean> {
+  const commentRef = doc(db, 'posts', params.postId, 'comments', params.commentId);
+  const likeRef = doc(
+    db,
+    'posts',
+    params.postId,
+    'comments',
+    params.commentId,
+    'likes',
+    params.uid,
+  );
+  const batch = writeBatch(db);
+  if (params.currentlyLiked) {
+    batch.delete(likeRef);
+    batch.update(commentRef, {
+      likesCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.set(likeRef, {
+      uid: params.uid,
+      commentId: params.commentId,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(commentRef, {
+      likesCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  try {
+    await batch.commit();
+    return !params.currentlyLiked;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `posts/${params.postId}/comments/${params.commentId}/likes/${params.uid}`,
+    );
+  }
+}
+
+// --- Profile Views ---
+export async function recordProfileView(
+  viewer: PublicProfile,
+  targetUid: string,
+): Promise<void> {
+  if (!viewer.uid || !targetUid || viewer.uid === targetUid) return;
+  if (viewer.profileViewsEnabled === false) return;
+  const viewId = `${viewer.uid}_${targetUid}`;
+  const path = `profileViews/${viewId}`;
+  try {
+    await setDoc(doc(db, 'profileViews', viewId), {
+      viewerId: viewer.uid,
+      targetUid,
+      viewerName: viewer.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX),
+      viewerUsername: viewer.username,
+      viewerPhotoURL: viewer.photoURL,
+      viewedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking analytics record
+  }
+}
+
+export async function fetchProfileViews(targetUid: string): Promise<ProfileViewRecord[]> {
+  const path = 'profileViews';
+  try {
+    const q = query(
+      collection(db, path),
+      where('targetUid', '==', targetUid),
+      limit(100),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ProfileViewRecord, 'id'>),
+      }))
+      .sort((a, b) => (b.viewedAt?.toMillis?.() ?? 0) - (a.viewedAt?.toMillis?.() ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function submitPostReport(params: {
+  postId: string;
+  reporterId: string;
+  reason: string;
+}): Promise<void> {
+  const reportRef = doc(collection(db, 'postReports'));
+  const path = `postReports/${reportRef.id}`;
+  try {
+    await setDoc(reportRef, {
+      id: reportRef.id,
+      postId: params.postId,
+      reporterId: params.reporterId,
+      reason: (params.reason.trim() || 'Uygunsuz içerik').slice(0, 120),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 }

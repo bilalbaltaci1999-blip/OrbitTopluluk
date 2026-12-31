@@ -78,11 +78,11 @@ service cloud.firestore {
 
     function isValidProfile(data, userId) {
       return data.keys().hasAll(['uid', 'username', 'displayName', 'bio', 'location', 'photoURL', 'visibility', 'postsCount', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'username', 'displayName', 'bio', 'location', 'photoURL', 'bannerURL', 'visibility', 'postsCount', 'createdAt', 'updatedAt', 'displayNameUpdatedAt', 'usernameUpdatedAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'displayName', 'bio', 'location', 'photoURL', 'bannerURL', 'visibility', 'postsCount', 'createdAt', 'updatedAt', 'displayNameUpdatedAt', 'usernameUpdatedAt', 'profileViewsEnabled']) &&
         isValidId(data.uid) && data.uid == userId &&
         isValidUsername(data.username) &&
         data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
-        data.bio is string && data.bio.size() <= 240 &&
+        data.bio is string && data.bio.size() <= 80 &&
         data.location is string && data.location.size() <= 60 &&
         isValidOptionalAvatar(data.photoURL) &&
         (!('bannerURL' in data) || isValidOptionalBanner(data.bannerURL)) &&
@@ -91,7 +91,8 @@ service cloud.firestore {
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         (!('displayNameUpdatedAt' in data) || data.displayNameUpdatedAt is timestamp) &&
-        (!('usernameUpdatedAt' in data) || data.usernameUpdatedAt is timestamp);
+        (!('usernameUpdatedAt' in data) || data.usernameUpdatedAt is timestamp) &&
+        (!('profileViewsEnabled' in data) || data.profileViewsEnabled is bool);
     }
 
     function isValidUsernameReservation(data) {
@@ -203,6 +204,52 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidComment(data, postId, commentId) {
+      return data.keys().hasAll(['id', 'postId', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL', 'text', 'likesCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'postId', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL', 'text', 'likesCount', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == commentId &&
+        isValidId(data.postId) && data.postId == postId &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 60 &&
+        isValidUsername(data.authorUsername) &&
+        isValidOptionalAvatar(data.authorPhotoURL) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+        data.likesCount is int && data.likesCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCommentLike(data, commentId, userId) {
+      return data.keys().hasAll(['uid', 'commentId', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'commentId', 'createdAt']) &&
+        isValidId(data.uid) && data.uid == userId && data.uid == request.auth.uid &&
+        isValidId(data.commentId) && data.commentId == commentId &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidProfileView(data, viewId) {
+      return data.keys().hasAll(['viewerId', 'targetUid', 'viewerName', 'viewerUsername', 'viewerPhotoURL', 'viewedAt']) &&
+        data.keys().hasOnly(['viewerId', 'targetUid', 'viewerName', 'viewerUsername', 'viewerPhotoURL', 'viewedAt']) &&
+        isValidId(data.viewerId) &&
+        isValidId(data.targetUid) &&
+        data.viewerId != data.targetUid &&
+        viewId == data.viewerId + '_' + data.targetUid &&
+        data.viewerName is string && data.viewerName.size() >= 2 && data.viewerName.size() <= 60 &&
+        isValidUsername(data.viewerUsername) &&
+        isValidOptionalAvatar(data.viewerPhotoURL) &&
+        data.viewedAt is timestamp;
+    }
+
+    function isValidPostReport(data, reportId) {
+      return data.keys().hasAll(['id', 'postId', 'reporterId', 'reason', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'postId', 'reporterId', 'reason', 'createdAt']) &&
+        isValidId(data.id) && data.id == reportId &&
+        isValidId(data.postId) &&
+        isValidId(data.reporterId) && data.reporterId == request.auth.uid &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
     // 1. Private User PII (strictly owner-only)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
@@ -249,10 +296,10 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          // Action: Edit profile details (bio/photo anytime; displayName once every 7 days)
+          // Action: Edit profile details (bio/photo/banner/profileViewsEnabled anytime; displayName once every 7 days)
           (
             incoming().username == existing().username &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'location', 'photoURL', 'bannerURL', 'displayNameUpdatedAt', 'updatedAt']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'location', 'photoURL', 'bannerURL', 'displayNameUpdatedAt', 'profileViewsEnabled', 'updatedAt']) &&
             (
               (
                 incoming().displayName == existing().displayName &&
@@ -373,6 +420,91 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/posts/$(postId)) &&
           getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount ==
             get(/databases/$(database)/documents/posts/$(postId)).data.likesCount - 1;
+      }
+
+      // 5b. Post Comments Subcollection
+      match /comments/{commentId} {
+        allow get: if isVerified() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'public';
+        allow list: if isVerified() &&
+          isValidId(postId) &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'public';
+        allow create: if isVerified() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          isValidComment(incoming(), postId, commentId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().likesCount == 0 &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+          incoming().authorUsername == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username &&
+          incoming().authorName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.displayName &&
+          incoming().authorPhotoURL == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.photoURL;
+        allow update: if isVerified() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          isValidComment(incoming(), postId, commentId) &&
+          incoming().id == existing().id &&
+          incoming().postId == existing().postId &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Action: Like comment atomically
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+              incoming().likesCount == existing().likesCount + 1 &&
+              !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)) &&
+              existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+            ) ||
+            // Action: Unlike comment atomically
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+              incoming().likesCount == existing().likesCount - 1 &&
+              exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)) &&
+              !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+            )
+          );
+        allow delete: if isVerified() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          (
+            existing().authorId == request.auth.uid ||
+            (
+              exists(/databases/$(database)/documents/posts/$(postId)) &&
+              get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid
+            )
+          );
+
+        match /likes/{userId} {
+          allow get: if isVerified() && isValidId(postId) && isValidId(commentId) && isValidId(userId) && userId == request.auth.uid;
+          allow list: if isVerified() && isValidId(postId) && isValidId(commentId) && resource.data.uid == request.auth.uid;
+          allow create: if isVerified() &&
+            isValidId(postId) &&
+            isValidId(commentId) &&
+            isValidId(userId) &&
+            userId == request.auth.uid &&
+            isValidCommentLike(incoming(), commentId, userId) &&
+            incoming().createdAt == request.time &&
+            exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)) &&
+            getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount ==
+              get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount + 1;
+          allow update: if false;
+          allow delete: if isVerified() &&
+            isValidId(postId) &&
+            isValidId(commentId) &&
+            isValidId(userId) &&
+            userId == request.auth.uid &&
+            exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)) &&
+            getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount ==
+              get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.likesCount - 1;
+        }
       }
     }
 
@@ -569,6 +701,51 @@ service cloud.firestore {
       allow delete: if isVerified() &&
         isValidId(followId) &&
         (existing().followerId == request.auth.uid || existing().followingId == request.auth.uid);
+    }
+
+    // 11. Profile Views (Profil görüntülemeleri)
+    match /profileViews/{viewId} {
+      allow get: if isVerified() &&
+        isValidId(viewId) &&
+        (existing().targetUid == request.auth.uid || existing().viewerId == request.auth.uid);
+      allow list: if isVerified() &&
+        resource.data.targetUid == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidId(viewId) &&
+        isValidProfileView(incoming(), viewId) &&
+        incoming().viewerId == request.auth.uid &&
+        incoming().viewedAt == request.time &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().targetUid)) &&
+        exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+        incoming().viewerUsername == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username &&
+        incoming().viewerName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.displayName &&
+        incoming().viewerPhotoURL == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.photoURL;
+      allow update: if isVerified() &&
+        isValidId(viewId) &&
+        isValidProfileView(incoming(), viewId) &&
+        existing().viewerId == request.auth.uid &&
+        incoming().viewerId == existing().viewerId &&
+        incoming().targetUid == existing().targetUid &&
+        incoming().viewedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['viewerName', 'viewerUsername', 'viewerPhotoURL', 'viewedAt']) &&
+        exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+        incoming().viewerUsername == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username &&
+        incoming().viewerName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.displayName &&
+        incoming().viewerPhotoURL == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.photoURL;
+      allow delete: if isVerified() &&
+        isValidId(viewId) &&
+        (existing().targetUid == request.auth.uid || existing().viewerId == request.auth.uid);
+    }
+
+    // 12. Post Reports (write-only moderation queue)
+    match /postReports/{reportId} {
+      allow read: if false;
+      allow create: if isVerified() &&
+        isValidId(reportId) &&
+        isValidPostReport(incoming(), reportId) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/posts/$(incoming().postId));
+      allow update, delete: if false;
     }
   }
 }

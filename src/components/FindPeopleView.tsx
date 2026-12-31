@@ -69,6 +69,11 @@ export function FindPeopleView({
       ? `${window.location.origin}/@${profile.username}`
       : `https://orbitsohbet.app/@${profile.username}`;
 
+  const onRelationsChangedRef = useRef(onRelationsChanged);
+  onRelationsChangedRef.current = onRelationsChanged;
+  const initialFollowingRef = useRef(initialFollowing);
+  const initialFollowersRef = useRef(initialFollowers);
+
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 2400);
@@ -84,15 +89,15 @@ export function FindPeopleView({
         const [memberList, postList, followingList, followerList] = await Promise.all([
           fetchPublicMembers(),
           fetchPublicPosts('Tümü').catch(() => [] as PostItem[]),
-          fetchFollowingRelations(profile.uid).catch(() => initialFollowing),
-          fetchFollowerRelations(profile.uid).catch(() => initialFollowers),
+          fetchFollowingRelations(profile.uid).catch(() => initialFollowingRef.current),
+          fetchFollowerRelations(profile.uid).catch(() => initialFollowersRef.current),
         ]);
         if (!active) return;
         setMembers(memberList.filter((m) => m.uid !== profile.uid));
         setPosts(postList);
         setFollowing(followingList);
         setFollowers(followerList);
-        onRelationsChanged(followingList, followerList);
+        onRelationsChangedRef.current(followingList, followerList);
       } catch (err) {
         if (!active) return;
         setError(mapFirestoreError(err, 'Üyeler yüklenemedi. Lütfen tekrar deneyin.'));
@@ -104,7 +109,6 @@ export function FindPeopleView({
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.uid]);
 
   const followingIds = useMemo(

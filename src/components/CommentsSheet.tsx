@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertCircle,
   AtSign,
-  CornerUpRight,
   Heart,
   Loader2,
   Send,
@@ -10,84 +10,83 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import type { PostComment, PostItem, PublicProfile } from '../types';
+import { mapFirestoreError } from '../lib/firestoreErrors';
 import {
   createPostComment,
   deletePostComment,
   fetchPostComments,
   fetchUserLikedCommentIds,
-  toggleCommentCreatorLike,
   toggleCommentLike,
 } from '../services/socialService';
-import { LIMITS } from '../lib/validation';
-import type { PostComment, PostItem, PublicProfile } from '../types';
 import { Avatar } from './Avatar';
 
 interface CommentsSheetProps {
   post: PostItem;
   currentUser: PublicProfile;
-  members: PublicProfile[];
   onClose: () => void;
-  onCommentCountDelta: (postId: string, delta: number) => void;
+  onCountChange?: (postId: string, count: number) => void;
 }
 
-type SortMode = 'popular' | 'newest';
+type CommentSort = 'newest' | 'likes';
 
-const QUICK_EMOJIS = ['🔥', '❤️', '🙏', '😂', '👏', '👍', '😍', '💯', '🚀', '✨'];
+const QUICK_EMOJIS = ['🔥', '❤️', '👏', '😂', '😍', '🙏', '💯', '🚀'];
 
-function formatShortAge(ts: PostComment['createdAt'] | PostItem['createdAt']): string {
-  const ms = ts?.toMillis?.();
+function formatCommentTime(ms?: number | null): string {
   if (!ms) return 'Şimdi';
-  const diffSec = Math.max(1, Math.floor((Date.now() - ms) / 1000));
-  if (diffSec < 60) return `${diffSec}sn`;
-  const diffMin = Math.floor(diffSec / 60);
+  const diffMin = Math.floor((Date.now() - ms) / 60000);
+  if (diffMin < 1) return 'Şimdi';
   if (diffMin < 60) return `${diffMin}dk`;
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}sa`;
   const diffDay = Math.floor(diffHr / 24);
-  if (diffDay < 7) return `${diffDay}gn`;
+  if (diffDay < 30) return `${diffDay}gn`;
   return new Date(ms).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
 }
 
 export function CommentsSheet({
   post,
   currentUser,
-  members,
   onClose,
-  onCommentCountDelta,
+  onCountChange,
 }: CommentsSheetProps) {
   const [comments, setComments] = useState<PostComment[]>([]);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
-  const [sortMode, setSortMode] = useState<SortMode>('popular');
-  const [captionExpanded, setCaptionExpanded] = useState(false);
-
-  const [draft, setDraft] = useState('');
-  const [replyTo, setReplyTo] = useState<PostComment | null>(null);
-  const [emojiOpen, setEmojiOpen] = useState(false);
-  const [mentionOpen, setMentionOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
+  const [sortBy, setSortBy] = useState<CommentSort>('newest');
+  const [draft, setDraft] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [busyLikeId, setBusyLikeId] = useState<string | null>(null);
+  const [busyDeleteId, setBusyDeleteId] = useState<string | null>(null);
+  const [captionExpanded, setCaptionExpanded] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const isPostAuthor = post.authorId === currentUser.uid;
+  const onCountChangeRef = useRef(onCountChange);
+  onCountChangeRef.current = onCountChange;
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       setLoading(true);
+      setError(null);
       try {
         const list = await fetchPostComments(post.id);
         if (!active) return;
         setComments(list);
-        const liked = await fetchUserLikedCommentIds(
-          post.id,
-          list.map((c) => c.id),
-          currentUser.uid,
-        );
-        if (active) setLikedIds(liked);
-      } catch {
-        if (active) setError('Yorumlar yüklenemedi.');
+        onCountChangeRef.current?.(post.id, list.length);
+        if (list.length > 0) {
+          const liked = await fetchUserLikedCommentIds(
+            post.id,
+            list.map((c) => c.id),
+            currentUser.uid,
+          ).catch(() => new Set<string>());
+          if (active) setLikedIds(liked);
+        }
+      } catch (err) {
+        if (active) {
+          setError(mapFirestoreError(err, 'Yorumlar yüklenemedi. Lütfen tekrar deneyin.'));
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -98,67 +97,48 @@ export function CommentsSheet({
     };
   }, [post.id, currentUser.uid]);
 
-  const { topLevel, repliesByParent } = useMemo(() => {
-    const parents: PostComment[] = [];
-    const replyMap = new Map<string, PostComment[]>();
-    for (const item of comments) {
-      if (item.parentCommentId) {
-        const arr = replyMap.get(item.parentCommentId) ?? [];
-        arr.push(item);
-        replyMap.set(item.parentCommentId, arr);
-      } else {
-        parents.push(item);
-      }
+  const sortedComments = useMemo(() => {
+    const copy = [...comments];
+    if (sortBy === 'likes') {
+      copy.sort((a, b) => b.likesCount - a.likesCount);
+    } else {
+      copy.sort(
+        (a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0),
+      );
     }
-    const sortedParents = [...parents].sort((a, b) => {
-      if (sortMode === 'popular') {
-        if (b.likesCount !== a.likesCount) return b.likesCount - a.likesCount;
-      }
-      return (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0);
-    });
-    return { topLevel: sortedParents, repliesByParent: replyMap };
-  }, [comments, sortMode]);
+    return copy;
+  }, [comments, sortBy]);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const trimmed = draft.trim();
-    if (!trimmed || submitting) return;
-    setError(null);
+    const clean = draft.trim();
+    if (!clean || submitting) return;
     setSubmitting(true);
+    setError(null);
     try {
-      const parentId = replyTo?.parentCommentId || replyTo?.id || undefined;
       const created = await createPostComment({
         postId: post.id,
-        profile: currentUser,
-        text: trimmed,
-        parentCommentId: parentId,
+        author: currentUser,
+        text: clean,
       });
-      setComments((prev) => [...prev, created]);
-      onCommentCountDelta(post.id, 1);
+      setComments((prev) => {
+        const next = [created, ...prev];
+        onCountChangeRef.current?.(post.id, next.length);
+        return next;
+      });
       setDraft('');
-      setReplyTo(null);
       setEmojiOpen(false);
-      setMentionOpen(false);
-    } catch {
-      setError('Yorum gönderilemedi. Lütfen tekrar deneyin.');
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Yorum gönderilemedi.'));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleStartReply = (comment: PostComment) => {
-    setReplyTo(comment);
-    setEmojiOpen(false);
-    setMentionOpen(false);
-    const mention = `@${comment.authorUsername} `;
-    setDraft((prev) => (prev.startsWith(mention) ? prev : `${mention}${prev}`));
-    window.setTimeout(() => inputRef.current?.focus(), 40);
-  };
-
   const handleToggleLike = async (comment: PostComment) => {
-    if (busyId) return;
+    if (busyLikeId === comment.id) return;
     const currentlyLiked = likedIds.has(comment.id);
-    setBusyId(comment.id);
+    setBusyLikeId(comment.id);
     try {
       const nextLiked = await toggleCommentLike({
         postId: post.id,
@@ -167,10 +147,10 @@ export function CommentsSheet({
         currentlyLiked,
       });
       setLikedIds((prev) => {
-        const next = new Set(prev);
-        if (nextLiked) next.add(comment.id);
-        else next.delete(comment.id);
-        return next;
+        const copy = new Set(prev);
+        if (nextLiked) copy.add(comment.id);
+        else copy.delete(comment.id);
+        return copy;
       });
       setComments((prev) =>
         prev.map((item) =>
@@ -179,262 +159,205 @@ export function CommentsSheet({
             : item,
         ),
       );
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Beğeni güncellenemedi.'));
     } finally {
-      setBusyId(null);
+      setBusyLikeId(null);
     }
   };
 
-  const handleToggleCreatorLike = async (comment: PostComment) => {
-    if (!isPostAuthor || busyId) return;
-    setBusyId(`creator-${comment.id}`);
+  const handleDelete = async (commentId: string) => {
+    if (busyDeleteId) return;
+    setBusyDeleteId(commentId);
     try {
-      const nextVal = await toggleCommentCreatorLike({
-        postId: post.id,
-        commentId: comment.id,
-        currentValue: comment.likedByAuthor,
+      await deletePostComment(post.id, commentId);
+      setComments((prev) => {
+        const next = prev.filter((item) => item.id !== commentId);
+        onCountChangeRef.current?.(post.id, next.length);
+        return next;
       });
-      setComments((prev) =>
-        prev.map((item) =>
-          item.id === comment.id ? { ...item, likedByAuthor: nextVal } : item,
-        ),
-      );
+    } catch (err) {
+      setError(mapFirestoreError(err, 'Yorum silinemedi.'));
     } finally {
-      setBusyId(null);
+      setBusyDeleteId(null);
     }
   };
 
-  const handleDelete = async (comment: PostComment) => {
-    if (busyId) return;
-    setBusyId(`del-${comment.id}`);
-    try {
-      await deletePostComment({ postId: post.id, commentId: comment.id });
-      setComments((prev) => prev.filter((item) => item.id !== comment.id));
-      onCommentCountDelta(post.id, -1);
-    } finally {
-      setBusyId(null);
-    }
+  const handleReply = (username: string) => {
+    setDraft((prev) => {
+      const prefix = `@${username} `;
+      return prev.startsWith(prefix) ? prev : `${prefix}${prev}`;
+    });
+    inputRef.current?.focus();
   };
-
-  const renderComment = (comment: PostComment, isReply = false) => {
-    const isLiked = likedIds.has(comment.id);
-    const canDelete = comment.authorId === currentUser.uid || isPostAuthor;
-    const isCommentByCreator = comment.authorId === post.authorId;
-
-    return (
-      <div
-        key={comment.id}
-        className={`flex items-start gap-3 ${isReply ? 'pl-11 pt-2.5' : 'py-3'}`}
-      >
-        <Avatar
-          name={comment.authorName}
-          src={comment.authorPhotoURL}
-          size={isReply ? 'xs' : 'sm'}
-          className="mt-0.5"
-        />
-
-        <div className="flex-1 min-w-0">
-          <p className="text-[13px] font-semibold text-[#737380] flex items-center gap-1.5 flex-wrap leading-tight">
-            <span className="truncate">{comment.authorName}</span>
-            {isCommentByCreator && (
-              <span className="text-[12px] font-semibold text-[#0EA5E9]">
-                · İçerik Üreticisi
-              </span>
-            )}
-          </p>
-
-          <p className="mt-0.5 text-[14px] text-[#12101A] leading-snug break-words whitespace-pre-wrap">
-            {comment.text}
-          </p>
-
-          <div className="mt-1.5 flex items-center gap-3.5 text-[12px] text-[#8A889E]">
-            <span>{formatShortAge(comment.createdAt)}</span>
-            <button
-              type="button"
-              onClick={() => handleStartReply(comment)}
-              className="font-semibold text-[#6B6880] hover:text-[#12101A] cursor-pointer"
-            >
-              Yanıtla
-            </button>
-
-            {/* Creator-liked mini avatar with red heart badge (matching IMG_2940) */}
-            {(comment.likedByAuthor || isPostAuthor) && (
-              <button
-                type="button"
-                disabled={!isPostAuthor || busyId === `creator-${comment.id}`}
-                onClick={() => void handleToggleCreatorLike(comment)}
-                title={
-                  isPostAuthor
-                    ? comment.likedByAuthor
-                      ? 'Üretici beğenisini kaldır'
-                      : 'Üretici olarak beğen'
-                    : 'İçerik üreticisi beğendi'
-                }
-                className={`relative inline-flex items-center ${
-                  isPostAuthor ? 'cursor-pointer' : 'cursor-default'
-                } ${!comment.likedByAuthor && isPostAuthor ? 'opacity-35 hover:opacity-80' : ''}`}
-              >
-                <Avatar name={post.authorName} src={post.authorPhotoURL} size="xs" />
-                <span className="w-3 h-3 rounded-full bg-white flex items-center justify-center absolute -bottom-0.5 -right-1 shadow-xs">
-                  <Heart
-                    className={`w-2.5 h-2.5 ${
-                      comment.likedByAuthor
-                        ? 'text-[#FE2C55] fill-[#FE2C55]'
-                        : 'text-[#8A889E]'
-                    }`}
-                  />
-                </span>
-              </button>
-            )}
-
-            {canDelete && (
-              <button
-                type="button"
-                disabled={busyId === `del-${comment.id}`}
-                onClick={() => void handleDelete(comment)}
-                aria-label="Yorumu sil"
-                className="text-[#9E9CB0] hover:text-red-600 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Right Heart + Share/Reply Actions */}
-        <div className="flex items-center gap-3 shrink-0 pt-2">
-          <button
-            type="button"
-            disabled={busyId === comment.id}
-            onClick={() => void handleToggleLike(comment)}
-            aria-label={isLiked ? 'Beğeniyi kaldır' : 'Yorumu beğen'}
-            className="inline-flex items-center gap-1 text-[#7B7891] hover:text-[#FE2C55] cursor-pointer disabled:opacity-50"
-          >
-            <Heart
-              className={`w-[18px] h-[18px] ${
-                isLiked ? 'text-[#FE2C55] fill-[#FE2C55]' : ''
-              }`}
-              strokeWidth={1.8}
-            />
-            {comment.likesCount > 0 && (
-              <span className="text-[12px] font-medium tabular-nums">
-                {comment.likesCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleStartReply(comment)}
-            aria-label="Yanıtla"
-            className="text-[#7B7891] hover:text-[#12101A] cursor-pointer"
-          >
-            <CornerUpRight className="w-[17px] h-[17px]" strokeWidth={1.8} />
-          </button>
-        </div>
-      </div>
-    );
-  };
-
-  const captionNeedsTrim = post.content.length > 130;
-  const shownCaption =
-    captionExpanded || !captionNeedsTrim
-      ? post.content
-      : `${post.content.slice(0, 130).trimEnd()}...`;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Yorumlar"
-      className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4"
       onClick={onClose}
+      className="fixed inset-0 z-[70] bg-black/50 flex items-end justify-center"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[460px] h-[72vh] sm:h-[78vh] bg-white text-[#12101A] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+        className="w-full max-w-[540px] h-[68dvh] bg-white rounded-t-[24px] flex flex-col shadow-2xl overflow-hidden"
       >
-        {/* Header (matching IMG_2940) */}
-        <div className="relative h-12 px-4 flex items-center justify-center shrink-0">
-          <button
-            type="button"
-            onClick={() =>
-              setSortMode((prev) => (prev === 'popular' ? 'newest' : 'popular'))
-            }
-            title={sortMode === 'popular' ? 'En yeniye göre sırala' : 'Popülere göre sırala'}
-            className="inline-flex items-center gap-1.5 text-[14px] font-bold text-[#12101A] cursor-pointer hover:opacity-75 transition-opacity"
-          >
-            <span>{comments.length} yorum</span>
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[#5A576C]" />
-          </button>
+        {/* Sheet Header */}
+        <div className="relative h-12 px-4 flex items-center justify-center border-b border-[#F2F2F6] shrink-0">
+          <div className="inline-flex items-center gap-1.5">
+            <h2 className="text-[14.5px] font-bold text-[#12101A] tabular-nums">
+              {comments.length} yorum
+            </h2>
+            <button
+              type="button"
+              onClick={() => setSortBy((prev) => (prev === 'newest' ? 'likes' : 'newest'))}
+              title={sortBy === 'newest' ? 'En yeni (beğeniye göre sırala)' : 'En beğenilen (en yeniye göre sırala)'}
+              aria-label="Yorumları sırala"
+              className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                sortBy === 'likes'
+                  ? 'bg-[#12101A] text-white'
+                  : 'text-[#5A576C] hover:bg-[#F5F5F9]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={2.2} />
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={onClose}
             aria-label="Kapat"
-            className="w-8 h-8 rounded-full bg-[#F2F2F5] hover:bg-[#E6E6EE] flex items-center justify-center text-[#12101A] absolute right-3.5 cursor-pointer transition-colors"
+            className="absolute right-3 w-8 h-8 rounded-full hover:bg-[#F5F5F9] flex items-center justify-center text-[#12101A] cursor-pointer"
           >
-            <X className="w-4 h-4" strokeWidth={2.4} />
+            <X className="w-5 h-5" strokeWidth={2.2} />
           </button>
         </div>
 
-        {/* Scrollable Comments List */}
-        <div className="flex-1 overflow-y-auto px-4 pb-3">
-          {/* Pinned Post Author Row (matching IMG_2940) */}
-          <div className="flex items-start gap-3 py-2.5 border-b border-[#F2F2F6]">
+        {/* Scrollable Thread */}
+        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
+          {/* Pinned Post Caption Row */}
+          <div className="flex items-start gap-3 pb-3 border-b border-[#F2F2F6]">
             <Avatar name={post.authorName} src={post.authorPhotoURL} size="sm" />
-            <div className="flex-1 min-w-0">
-              <p className="text-[13px] font-semibold text-[#737380] flex items-center gap-1.5 flex-wrap leading-tight">
-                <span>{post.authorName}</span>
-                <span className="text-[#0EA5E9] font-semibold">· İçerik Üreticisi</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[13px] font-semibold text-[#6B6880]">
+                  {post.authorName}
+                </span>
+                <span className="text-[11px] font-semibold text-[#0E9FA5]">
+                  · İçerik Üreticisi
+                </span>
+              </div>
+              <p
+                className={`mt-0.5 text-[14px] text-[#12101A] leading-snug break-words ${
+                  captionExpanded ? '' : 'line-clamp-3'
+                }`}
+              >
+                {post.content}
               </p>
-              <p className="mt-1 text-[14px] text-[#12101A] leading-snug break-words whitespace-pre-wrap">
-                {shownCaption}{' '}
-                {captionNeedsTrim && (
+              <div className="mt-1 flex items-center gap-3 text-[12px] text-[#8A889E]">
+                <span>{formatCommentTime(post.createdAt?.toMillis?.())}</span>
+                {post.content.length > 130 && (
                   <button
                     type="button"
                     onClick={() => setCaptionExpanded((p) => !p)}
-                    className="text-[13px] font-semibold text-[#7B7891] hover:text-[#12101A] cursor-pointer"
+                    className="font-semibold text-[#6B6880] hover:text-[#12101A] cursor-pointer"
                   >
                     {captionExpanded ? 'daha az' : 'daha fazla'}
                   </button>
                 )}
-              </p>
-              <p className="mt-1.5 text-[12px] text-[#8A889E]">
-                {formatShortAge(post.createdAt)}
-              </p>
+              </div>
             </div>
           </div>
 
           {error && (
-            <p className="mt-3 text-xs text-red-600 bg-red-50 px-3 py-2 rounded-xl">
-              {error}
-            </p>
+            <div className="flex items-start gap-2 p-2.5 rounded-xl bg-red-50 border border-red-200/80 text-red-800 text-xs">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+              <span>{error}</span>
+            </div>
           )}
 
           {loading ? (
-            <div className="py-12 flex items-center justify-center gap-2 text-xs text-[#8A889E]">
+            <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#7B7891]">
               <Loader2 className="w-4 h-4 animate-spin" />
               <span>Yorumlar yükleniyor...</span>
             </div>
-          ) : topLevel.length === 0 ? (
-            <div className="py-12 text-center">
-              <p className="text-sm font-semibold text-[#12101A]">İlk yorumu sen yap</p>
-              <p className="text-xs text-[#8A889E] mt-1">
-                Bu gönderi hakkındaki düşüncelerini paylaş.
-              </p>
+          ) : sortedComments.length === 0 ? (
+            <div className="py-10 text-center space-y-1">
+              <p className="text-[14px] font-semibold text-[#12101A]">Henüz yorum yok</p>
+              <p className="text-xs text-[#8A889E]">İlk yorumu sen yaz!</p>
             </div>
           ) : (
-            <div className="divide-y divide-[#F6F6FA]">
-              {topLevel.map((comment) => {
-                const replies = repliesByParent.get(comment.id) ?? [];
+            <div className="space-y-4">
+              {sortedComments.map((comment) => {
+                const isLiked = likedIds.has(comment.id);
+                const isCreator = comment.authorId === post.authorId;
+                const canDelete =
+                  comment.authorId === currentUser.uid ||
+                  post.authorId === currentUser.uid;
                 return (
-                  <div key={comment.id}>
-                    {renderComment(comment, false)}
-                    {replies.length > 0 && (
-                      <div className="pb-2.5">
-                        {replies.map((reply) => renderComment(reply, true))}
+                  <div key={comment.id} className="flex items-start gap-3">
+                    <Avatar
+                      name={comment.authorName}
+                      src={comment.authorPhotoURL}
+                      size="sm"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[13px] font-semibold text-[#6B6880]">
+                          {comment.authorName}
+                        </span>
+                        {isCreator && (
+                          <span className="text-[11px] font-semibold text-[#0E9FA5]">
+                            · İçerik Üreticisi
+                          </span>
+                        )}
                       </div>
-                    )}
+                      <p className="mt-0.5 text-[14px] text-[#12101A] leading-snug break-words">
+                        {comment.text}
+                      </p>
+                      <div className="mt-1 flex items-center gap-3 text-[12px] text-[#8A889E]">
+                        <span>{formatCommentTime(comment.createdAt?.toMillis?.())}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleReply(comment.authorUsername)}
+                          className="font-semibold text-[#6B6880] hover:text-[#12101A] cursor-pointer"
+                        >
+                          Yanıtla
+                        </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            disabled={busyDeleteId === comment.id}
+                            onClick={() => void handleDelete(comment.id)}
+                            aria-label="Yorumu sil"
+                            className="inline-flex items-center text-[#A09EAF] hover:text-red-600 cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busyLikeId === comment.id}
+                      onClick={() => void handleToggleLike(comment)}
+                      aria-label={isLiked ? 'Beğeniyi kaldır' : 'Yorumu beğen'}
+                      className="flex flex-col items-center gap-0.5 pt-1 text-[#8A889E] hover:text-[#FE2C55] cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      <Heart
+                        className={`w-4 h-4 ${
+                          isLiked ? 'fill-[#FE2C55] text-[#FE2C55]' : ''
+                        }`}
+                        strokeWidth={2}
+                      />
+                      {comment.likesCount > 0 && (
+                        <span className="text-[11px] font-medium tabular-nums">
+                          {comment.likesCount}
+                        </span>
+                      )}
+                    </button>
                   </div>
                 );
               })}
@@ -442,18 +365,18 @@ export function CommentsSheet({
           )}
         </div>
 
-        {/* Optional Emoji Quick Strip */}
+        {/* Optional Quick Emoji Strip */}
         {emojiOpen && (
-          <div className="px-4 py-2 border-t border-[#F2F2F6] bg-[#FAFAFC] flex items-center gap-2 overflow-x-auto shrink-0">
+          <div className="px-4 py-2 border-t border-[#F2F2F6] flex items-center justify-between bg-[#FAFAFC]">
             {QUICK_EMOJIS.map((emoji) => (
               <button
                 key={emoji}
                 type="button"
                 onClick={() => {
-                  setDraft((prev) => `${prev}${emoji}`.slice(0, LIMITS.COMMENT_MAX));
+                  setDraft((prev) => `${prev}${emoji}`);
                   inputRef.current?.focus();
                 }}
-                className="w-9 h-9 rounded-full hover:bg-white text-lg flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-9 h-9 rounded-full hover:bg-black/5 text-xl flex items-center justify-center cursor-pointer"
               >
                 {emoji}
               </button>
@@ -461,106 +384,57 @@ export function CommentsSheet({
           </div>
         )}
 
-        {/* Optional Mention Member Picker */}
-        {mentionOpen && (
-          <div className="px-4 py-2 border-t border-[#F2F2F6] bg-[#FAFAFC] max-h-36 overflow-y-auto shrink-0">
-            {members.length === 0 ? (
-              <p className="text-xs text-[#8A889E] py-2">Bahsedilecek üye yok.</p>
-            ) : (
-              members.slice(0, 12).map((m) => (
-                <button
-                  key={m.uid}
-                  type="button"
-                  onClick={() => {
-                    setDraft((prev) => `${prev}@${m.username} `.slice(0, LIMITS.COMMENT_MAX));
-                    setMentionOpen(false);
-                    inputRef.current?.focus();
-                  }}
-                  className="w-full py-1.5 flex items-center gap-2.5 text-left hover:bg-white px-2 rounded-lg cursor-pointer"
-                >
-                  <Avatar name={m.displayName} src={m.photoURL} size="xs" />
-                  <span className="text-xs font-semibold truncate">{m.displayName}</span>
-                  <span className="text-xs font-mono text-[#7B7891] truncate">
-                    @{m.username}
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* Reply Indicator Chip */}
-        {replyTo && (
-          <div className="px-4 py-1.5 bg-[#F5F5F9] border-t border-[#EAEAF1] flex items-center justify-between text-xs text-[#4E4B63] shrink-0">
-            <span>
-              <strong>@{replyTo.authorUsername}</strong> yorumuna yanıt veriliyor
-            </span>
-            <button
-              type="button"
-              onClick={() => setReplyTo(null)}
-              className="text-[#8A889E] hover:text-[#12101A] cursor-pointer"
-            >
-              İptal
-            </button>
-          </div>
-        )}
-
-        {/* Bottom Sticky Composer (matching IMG_2940) */}
+        {/* Bottom Sticky Composer */}
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="px-3.5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] border-t border-[#EFEFF5] bg-white flex items-center gap-2.5 shrink-0"
+          className="px-3.5 pt-2.5 pb-[calc(0.85rem+env(safe-area-inset-bottom))] border-t border-[#F2F2F6] bg-white flex items-center gap-2.5 shrink-0"
         >
-          <Avatar name={currentUser.displayName} src={currentUser.photoURL} size="sm" />
-
-          <div className="flex-1 h-10 px-3.5 rounded-full bg-[#F2F2F5] flex items-center gap-2">
+          <Avatar
+            name={currentUser.displayName}
+            src={currentUser.photoURL}
+            size="sm"
+          />
+          <div className="flex-1 h-10 rounded-full bg-[#F4F4F6] px-3.5 flex items-center gap-2">
             <input
               ref={inputRef}
               type="text"
               value={draft}
-              maxLength={LIMITS.COMMENT_MAX}
+              maxLength={500}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="Yorum ekleyin..."
-              className="flex-1 min-w-0 text-[14px] text-[#12101A] placeholder:text-[#8A889E] bg-transparent outline-none"
+              className="flex-1 min-w-0 bg-transparent text-[14px] text-[#12101A] placeholder:text-[#8A889E] outline-none"
             />
             <button
               type="button"
-              onClick={() => {
-                setMentionOpen(false);
-                setEmojiOpen((p) => !p);
-              }}
+              onClick={() => setEmojiOpen((prev) => !prev)}
               aria-label="Emoji ekle"
-              className={`cursor-pointer ${
-                emojiOpen ? 'text-[#FE2C55]' : 'text-[#1E1B2E] hover:opacity-70'
-              }`}
+              className="text-[#5A576C] hover:text-[#12101A] cursor-pointer"
             >
-              <Smile className="w-[20px] h-[20px]" strokeWidth={1.9} />
+              <Smile className="w-5 h-5" strokeWidth={1.9} />
             </button>
             <button
               type="button"
               onClick={() => {
-                setEmojiOpen(false);
-                setMentionOpen((p) => !p);
+                setDraft((prev) => `${prev}@`);
+                inputRef.current?.focus();
               }}
-              aria-label="Üyeden bahset"
-              className={`cursor-pointer ${
-                mentionOpen ? 'text-[#FE2C55]' : 'text-[#1E1B2E] hover:opacity-70'
-              }`}
+              aria-label="Bahset"
+              className="text-[#5A576C] hover:text-[#12101A] cursor-pointer"
             >
-              <AtSign className="w-[19px] h-[19px]" strokeWidth={1.9} />
+              <AtSign className="w-[18px] h-[18px]" strokeWidth={1.9} />
             </button>
           </div>
-
-          {draft.trim().length > 0 && (
+          {draft.trim() && (
             <button
               type="submit"
               disabled={submitting}
-              aria-label="Yorum gönder"
-              className="w-9 h-9 rounded-full bg-[#FE2C55] hover:bg-[#E0244A] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-60"
+              aria-label="Yorumu gönder"
+              className="w-9 h-9 rounded-full bg-[#FE2C55] hover:bg-[#E4254B] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-60"
             >
               {submitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Send className="w-4 h-4" />
+                <Send className="w-4 h-4" strokeWidth={2.2} />
               )}
             </button>
           )}

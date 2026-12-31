@@ -780,6 +780,9 @@ export function EditProfileView({
   }
 
   // --- Main "Profili düzenle" overview screen ---
+  const bannerPreset = getProfileBannerPreset(currentBanner);
+  const hasImageBanner = Boolean(currentBanner && !bannerPreset);
+
   return (
     <div
       role="dialog"
@@ -792,170 +795,157 @@ export function EditProfileView({
         </div>
       )}
 
-      <div className="max-w-[780px] w-full mx-auto flex flex-col flex-1 pb-10">
-        {/* Top Bar */}
-        <div className="sticky top-0 z-10 h-14 px-2 sm:px-3 bg-[#F7F7FA]/95 backdrop-blur-xs flex items-center justify-center shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Geri"
-            className="absolute left-2 sm:left-3 w-10 h-10 rounded-full flex items-center justify-center text-[#1E1B2E] hover:bg-black/5 transition-colors cursor-pointer"
-          >
-            <ChevronLeft className="w-6 h-6" strokeWidth={2.1} />
-          </button>
-          <h1 className="text-[17px] font-bold text-[#1E1B2E] tracking-tight">
-            Profili düzenle
-          </h1>
-        </div>
+      <div className="max-w-[780px] w-full mx-auto flex flex-col flex-1 pb-12">
+        {/* Top Banner Hero */}
+        <div className="relative h-44 sm:h-52 w-full shrink-0 overflow-hidden bg-gradient-to-br from-[#2B1F68] via-[#4C1D95] to-[#0E7490]">
+          {bannerPreset ? (
+            <div className={`w-full h-full ${bannerPreset.className}`} />
+          ) : hasImageBanner ? (
+            <img
+              src={currentBanner}
+              alt="Profil arka planı"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          ) : null}
+          <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/35" />
 
-        {/* Centered Avatar + Camera Overlay + Fotoğrafı Değiştir */}
-        <div className="pt-4 pb-6 flex flex-col items-center">
-          <button
-            type="button"
-            onClick={() => openField('photo')}
-            aria-label="Fotoğrafı Değiştir"
-            className="relative rounded-full overflow-hidden cursor-pointer group focus:outline-none focus:ring-2 focus:ring-[#0E9FA5] focus:ring-offset-2"
-          >
-            <Avatar name={profile.displayName} src={profile.photoURL} size="xl" />
-            <span className="absolute inset-0 bg-black/30 group-hover:bg-black/40 transition-colors flex items-center justify-center">
-              <Camera className="w-7 h-7 text-white drop-shadow" strokeWidth={2} />
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openField('photo')}
-            className="mt-3 text-[14px] font-semibold text-[#0E9FA5] hover:text-[#0B8287] transition-colors cursor-pointer"
-          >
-            Fotoğrafı Değiştir
-          </button>
-        </div>
-
-        {/* Card 1: Identity Rows (Ad, Kullanıcı adı, Profile Link) */}
-        <div className="mx-2.5 sm:mx-4 bg-white rounded-2xl overflow-hidden divide-y divide-[#F2F2F6]">
-          <button
-            type="button"
-            onClick={() => openField('name')}
-            className="w-full px-4 sm:px-5 py-4 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
-          >
-            <span className="w-24 sm:w-28 shrink-0 text-[14px] text-[#8A889E]">
-              Ad
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block text-[15px] font-semibold text-[#1E1B2E] truncate">
-                {profile.displayName}
-              </span>
-              {!nameCooldown.canChange && (
-                <span className="block text-[11.5px] text-amber-700 mt-0.5">
-                  {nameCooldown.remainingLabel} sonra değiştirilebilir
-                </span>
-              )}
-            </span>
-            <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openField('username')}
-            className="w-full px-4 sm:px-5 py-4 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
-          >
-            <span className="w-24 sm:w-28 shrink-0 text-[14px] text-[#8A889E]">
-              Kullanıcı adı
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block text-[15px] font-semibold text-[#1E1B2E] truncate">
-                @{profile.username}
-              </span>
-              {!usernameCooldown.canChange && (
-                <span className="block text-[11.5px] text-amber-700 mt-0.5">
-                  {usernameCooldown.remainingLabel} sonra değiştirilebilir
-                </span>
-              )}
-            </span>
-            <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0" />
-          </button>
-
-          <div className="w-full px-4 sm:px-5 py-4 flex items-center gap-3">
-            <span className="w-24 sm:w-28 shrink-0" aria-hidden="true" />
-            <span className="flex-1 min-w-0 text-[14px] font-medium text-[#1E1B2E] truncate">
-              {profileDisplayUrl}
-            </span>
+          {/* Floating Header Actions Over Banner */}
+          <div className="absolute top-0 inset-x-0 h-14 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between z-10">
             <button
               type="button"
-              onClick={() => void handleCopyProfileLink()}
-              aria-label="Profil bağlantısını kopyala"
-              title="Profil bağlantısını kopyala"
-              className="w-8 h-8 -mr-1.5 rounded-full flex items-center justify-center text-[#5A576C] hover:bg-[#F4F4F7] hover:text-[#1E1B2E] transition-colors cursor-pointer shrink-0"
+              onClick={onClose}
+              aria-label="Geri"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-white bg-black/25 hover:bg-black/40 backdrop-blur-xs transition-colors cursor-pointer"
             >
-              {copiedLink ? (
-                <Check className="w-4 h-4 text-[#0E9FA5]" strokeWidth={2.5} />
-              ) : (
-                <Copy className="w-4 h-4" strokeWidth={1.9} />
-              )}
+              <ChevronLeft className="w-6 h-6" strokeWidth={2.2} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openField('banner')}
+              className="h-8 px-3.5 rounded-full bg-black/35 hover:bg-black/50 backdrop-blur-xs text-[13px] font-semibold text-white transition-colors cursor-pointer"
+            >
+              Arka planı değiştir
             </button>
           </div>
         </div>
 
-        {/* Section: Temel bilgiler */}
-        <h2 className="px-4 sm:px-6 pt-5 pb-2 text-[13px] font-medium text-[#8A889E]">
-          Temel bilgiler
-        </h2>
-        <div className="mx-2.5 sm:mx-4 bg-white rounded-2xl overflow-hidden divide-y divide-[#F2F2F6]">
-          <button
-            type="button"
-            onClick={() => openField('bio')}
-            className="w-full px-4 sm:px-5 py-4 flex items-start gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
-          >
-            <span className="w-24 sm:w-28 shrink-0 text-[14px] text-[#8A889E] pt-0.5">
-              Profil
-            </span>
-            <span
-              className={`flex-1 min-w-0 text-[14.5px] leading-snug break-words ${
-                profile.bio ? 'text-[#1E1B2E]' : 'text-[#A09EAF]'
-              }`}
+        {/* Rounded Sheet Body Overlapping Banner */}
+        <div className="relative -mt-8 bg-[#F7F7FA] rounded-t-[28px] flex-1 px-0 pt-0 pb-8">
+          {/* Overlapping Avatar + Camera Overlay + Fotoğrafı Değiştir */}
+          <div className="flex flex-col items-center -mt-12 pb-6">
+            <button
+              type="button"
+              onClick={() => openField('photo')}
+              aria-label="Fotoğrafı Değiştir"
+              className="relative rounded-full p-1 bg-[#F7F7FA] cursor-pointer group focus:outline-none focus:ring-2 focus:ring-[#0E9FA5] focus:ring-offset-2"
             >
-              {profile.bio || BIO_PLACEHOLDER}
-            </span>
-            <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0 mt-1" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openField('banner')}
-            className="w-full px-4 sm:px-5 py-4 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
-          >
-            <span className="w-24 sm:w-28 shrink-0 text-[14px] text-[#8A889E]">
-              Arka plan
-            </span>
-            <span className="flex-1 min-w-0 flex items-center gap-2.5">
-              {currentBanner ? (
-                <>
-                  <span
-                    className={`w-12 h-7 rounded-lg overflow-hidden shrink-0 border border-[#E6E6EE] ${
-                      getProfileBannerPreset(currentBanner)?.swatchClass ?? 'bg-[#1E1B2E]'
-                    }`}
-                  >
-                    {!getProfileBannerPreset(currentBanner) && (
-                      <img
-                        src={currentBanner}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    )}
-                  </span>
-                  <span className="text-[14px] font-medium text-[#1E1B2E] truncate">
-                    {getProfileBannerPreset(currentBanner)?.label ?? 'Özel fotoğraf'}
-                  </span>
-                </>
-              ) : (
-                <span className="text-[14.5px] text-[#A09EAF]">
-                  Arka plan fotoğrafı veya tema ekle
+              <div className="relative rounded-full overflow-hidden">
+                <Avatar name={profile.displayName} src={profile.photoURL} size="xl" />
+                <span className="absolute inset-0 bg-black/30 group-hover:bg-black/40 transition-colors flex items-center justify-center">
+                  <Camera className="w-7 h-7 text-white drop-shadow" strokeWidth={2} />
                 </span>
-              )}
-            </span>
-            <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0" />
-          </button>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openField('photo')}
+              className="mt-2.5 text-[14.5px] font-semibold text-[#0E9FA5] hover:text-[#0B8287] transition-colors cursor-pointer"
+            >
+              Fotoğrafı Değiştir
+            </button>
+          </div>
+
+          {/* Card 1: Identity Rows (Ad, Kullanıcı Adı, Profile Link) */}
+          <div className="mx-3 sm:mx-4 bg-white rounded-2xl overflow-hidden divide-y divide-[#F2F2F6] shadow-[0_1px_3px_rgba(18,16,26,0.03)]">
+            <button
+              type="button"
+              onClick={() => openField('name')}
+              className="w-full px-4 sm:px-5 py-4 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+            >
+              <span className="w-24 sm:w-28 shrink-0 text-[14px] text-[#8A889E]">
+                Ad
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[15px] font-semibold text-[#1E1B2E] truncate">
+                  {profile.displayName}
+                </span>
+                {!nameCooldown.canChange && (
+                  <span className="block text-[11.5px] text-amber-700 mt-0.5">
+                    {nameCooldown.remainingLabel} sonra değiştirilebilir
+                  </span>
+                )}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openField('username')}
+              className="w-full px-4 sm:px-5 py-4 flex items-center gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+            >
+              <span className="w-24 sm:w-28 shrink-0 text-[14px] text-[#8A889E]">
+                Kullanıcı Adı
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[15px] font-semibold text-[#1E1B2E] truncate">
+                  @{profile.username}
+                </span>
+                {!usernameCooldown.canChange && (
+                  <span className="block text-[11.5px] text-amber-700 mt-0.5">
+                    {usernameCooldown.remainingLabel} sonra değiştirilebilir
+                  </span>
+                )}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0" />
+            </button>
+
+            <div className="w-full px-4 sm:px-5 py-4 flex items-center gap-3">
+              <span className="w-24 sm:w-28 shrink-0" aria-hidden="true" />
+              <span className="flex-1 min-w-0 text-[14px] font-semibold text-[#1E1B2E] truncate">
+                {profileDisplayUrl}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyProfileLink()}
+                aria-label="Profil bağlantısını kopyala"
+                title="Profil bağlantısını kopyala"
+                className="w-8 h-8 -mr-1.5 rounded-full flex items-center justify-center text-[#5A576C] hover:bg-[#F4F4F7] hover:text-[#1E1B2E] transition-colors cursor-pointer shrink-0"
+              >
+                {copiedLink ? (
+                  <Check className="w-4 h-4 text-[#0E9FA5]" strokeWidth={2.5} />
+                ) : (
+                  <Copy className="w-4 h-4" strokeWidth={1.9} />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Section: Temel bilgiler */}
+          <h2 className="px-5 sm:px-6 pt-5 pb-2 text-[13px] font-medium text-[#8A889E]">
+            Temel bilgiler
+          </h2>
+          <div className="mx-3 sm:mx-4 bg-white rounded-2xl overflow-hidden divide-y divide-[#F2F2F6] shadow-[0_1px_3px_rgba(18,16,26,0.03)]">
+            <button
+              type="button"
+              onClick={() => openField('bio')}
+              className="w-full px-4 sm:px-5 py-4 flex items-start gap-3 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
+            >
+              <span className="w-24 sm:w-28 shrink-0 text-[14px] text-[#8A889E] pt-0.5">
+                Biyografi
+              </span>
+              <span
+                className={`flex-1 min-w-0 text-[14.5px] font-medium leading-snug break-words ${
+                  profile.bio ? 'text-[#1E1B2E]' : 'text-[#A09EAF] font-normal'
+                }`}
+              >
+                {profile.bio || BIO_PLACEHOLDER}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0 mt-1" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
