@@ -337,7 +337,7 @@ export async function fetchUserPosts(authorId: string): Promise<PostItem[]> {
 export async function fetchPublicMembers(): Promise<PublicProfile[]> {
   const path = 'profiles';
   try {
-    const q = query(collection(db, path), where('visibility', '==', 'public'), limit(30));
+    const q = query(collection(db, path), where('visibility', '==', 'public'), limit(100));
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => d.data() as PublicProfile)
@@ -360,7 +360,7 @@ export async function createPost(params: {
   batch.set(postRef, {
     id: postRef.id,
     authorId: params.profile.uid,
-    authorName: params.profile.displayName,
+    authorName: params.profile.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX),
     authorUsername: params.profile.username,
     authorPhotoURL: params.profile.photoURL,
     content: safeContent,
@@ -498,20 +498,22 @@ export async function createGroupChat(params: {
   customName: string;
 }): Promise<GroupChat> {
   const chatRef = doc(collection(db, 'chats'));
+  const otherMembers = params.selectedMembers.filter((m) => m.uid !== params.creator.uid);
   const memberIds = Array.from(
-    new Set([params.creator.uid, ...params.selectedMembers.map((m) => m.uid)]),
+    new Set([params.creator.uid, ...otherMembers.map((m) => m.uid)]),
   ).slice(0, 30);
+  if (memberIds.length < 2) {
+    throw new Error('Sohbet oluşturmak için en az bir başka üye seçmelisiniz.');
+  }
 
   const defaultName =
-    params.selectedMembers.length === 1
-      ? params.selectedMembers[0].displayName
-      : params.selectedMembers
+    otherMembers.length === 1
+      ? otherMembers[0].displayName
+      : otherMembers
           .slice(0, 3)
           .map((m) => m.displayName.split(' ')[0])
           .join(', ') +
-        (params.selectedMembers.length > 3
-          ? ` +${params.selectedMembers.length - 3}`
-          : '');
+        (otherMembers.length > 3 ? ` +${otherMembers.length - 3}` : '');
 
   const name = (params.customName.trim() || defaultName || 'Grup Sohbeti').slice(0, 60);
 
@@ -578,18 +580,33 @@ export async function sendChatMessage(params: {
   sender: PublicProfile;
   text: string;
 }): Promise<void> {
-  const isImageMsg = params.text.trimStart().startsWith('[IMG]');
-  const trimmed = params.text
-    .trim()
-    .slice(0, isImageMsg ? LIMITS.CHAT_MESSAGE_MAX : 1000);
-  if (!trimmed) return;
+  const rawTrimmed = params.text.trim();
+  const isImageMsg = rawTrimmed.startsWith('[IMG]');
+  let trimmed = rawTrimmed;
+  let previewText = rawTrimmed.slice(0, 240);
 
-  let previewText = trimmed.slice(0, 240);
   if (isImageMsg) {
-    const newlineIdx = trimmed.indexOf('\n');
-    const caption = newlineIdx === -1 ? '' : trimmed.slice(newlineIdx + 1).trim();
-    previewText = caption ? `Fotoğraf: ${caption}`.slice(0, 240) : '[IMG]';
+    const rest = rawTrimmed.slice(5);
+    const newlineIdx = rest.indexOf('\n');
+    const urlPart = (newlineIdx === -1 ? rest : rest.slice(0, newlineIdx)).trim();
+    const rawCaption = newlineIdx === -1 ? '' : rest.slice(newlineIdx + 1).trim();
+    const header = `[IMG]${urlPart}`;
+    if (!urlPart || header.length > LIMITS.CHAT_MESSAGE_MAX) {
+      throw new Error('Fotoğraf boyutu sohbet mesajı sınırını aşıyor.');
+    }
+    const maxCaptionLen = Math.max(
+      0,
+      Math.min(380, LIMITS.CHAT_MESSAGE_MAX - header.length - 1),
+    );
+    const safeCaption =
+      maxCaptionLen > 0 ? rawCaption.slice(0, maxCaptionLen).trim() : '';
+    trimmed = safeCaption ? `${header}\n${safeCaption}` : header;
+    previewText = safeCaption ? `Fotoğraf: ${safeCaption}`.slice(0, 240) : '[IMG]';
+  } else {
+    trimmed = rawTrimmed.slice(0, 1000);
+    previewText = trimmed.slice(0, 240);
   }
+  if (!trimmed) return;
 
   const chatRef = doc(db, 'chats', params.chatId);
   const messageRef = doc(collection(db, 'chats', params.chatId, 'messages'));
@@ -599,9 +616,9 @@ export async function sendChatMessage(params: {
     id: messageRef.id,
     chatId: params.chatId,
     senderId: params.sender.uid,
-    senderName: params.sender.displayName.slice(0, LIMITS.DISPLAY_NAME_MAX),
+    senderName: params.sender.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX),
     senderUsername: params.sender.username,
-    senderPhotoURL: params.sender.photoURL.slice(0, LIMITS.AVATAR_DATA_MAX),
+    senderPhotoURL: params.sender.photoURL,
     text: trimmed,
     createdAt: serverTimestamp(),
   });
@@ -645,10 +662,15 @@ export async function fetchPublicStories(): Promise<StoryItem[]> {
   }
 }
 
-export async function fetchFriendsStories(): Promise<StoryItem[]> {
+export async function fetchFriendsStories(uid: string): Promise<StoryItem[]> {
   const path = 'stories';
   try {
-    const q = query(collection(db, path), where('visibility', '==', 'friends'), limit(60));
+    const q = query(
+      collection(db, path),
+      where('visibility', '==', 'friends'),
+      where('allowedViewerIds', 'array-contains', uid),
+      limit(60),
+    );
     const snap = await getDocs(q);
     const now = Date.now();
     return snap.docs
@@ -699,9 +721,9 @@ export async function createStory(params: {
   batch.set(storyRef, {
     id: storyRef.id,
     authorId: params.profile.uid,
-    authorName: params.profile.displayName.slice(0, LIMITS.DISPLAY_NAME_MAX),
+    authorName: params.profile.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX),
     authorUsername: params.profile.username,
-    authorPhotoURL: params.profile.photoURL.slice(0, LIMITS.AVATAR_DATA_MAX),
+    authorPhotoURL: params.profile.photoURL,
     text: safeText,
     theme: params.theme,
     imageURL: safeImageURL,
@@ -796,6 +818,9 @@ export async function createStoryHighlight(params: {
   title: string;
   story: StoryItem;
 }): Promise<StoryHighlight> {
+  if (params.story.visibility !== 'public') {
+    throw new Error('Yalnızca herkese açık hikâyeler öne çıkarılabilir.');
+  }
   const highlightRef = doc(collection(db, 'highlights'));
   const safeTitle = (params.title.trim() || 'Öne Çıkan').slice(0, 30);
   const batch = writeBatch(db);

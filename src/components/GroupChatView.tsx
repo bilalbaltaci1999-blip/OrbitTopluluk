@@ -49,13 +49,14 @@ import {
   getBubbleTheme,
   getWallpaperOption,
   GREETING_CARDS,
+  loadAllChatPrefs,
   loadChatPrefs,
   QUICK_EMOJIS,
   saveChatPrefs,
   WALLPAPER_OPTIONS,
   type ChatPrefs,
 } from '../lib/chatPrefs';
-import { compressChatImageFile } from '../lib/imageUpload';
+import { compressChatImageFile, recompressChatDataImageUrl } from '../lib/imageUpload';
 import { mapFirestoreError } from '../lib/firestoreErrors';
 import { validatePhotoUrl } from '../lib/validation';
 import type { ChatMessage, GroupChat, PostItem, PublicProfile, StoryItem } from '../types';
@@ -209,6 +210,17 @@ export function GroupChatView({
     setChatName(chat.name);
     setNameDraft(chat.name);
     setPrefs(loadChatPrefs(profile.uid, chat.id));
+    setSendError(null);
+    setDrawer(null);
+    setSelectedThumb(null);
+    setThumbCaption('');
+    setEditingName(false);
+    setSearchOpen(false);
+    setSearchQuery('');
+    setForwardingMessage(null);
+    setPreviewImage(null);
+    setMode('chat');
+    setSettingsSheet(null);
   }, [chat.id, chat.name, profile.uid]);
 
   useEffect(() => {
@@ -367,7 +379,12 @@ export function GroupChatView({
     const seen = new Set<string>();
     const list: MediaThumb[] = [];
     for (const st of storyMedia) {
-      if (st.imageURL && validatePhotoUrl(st.imageURL) === null && !seen.has(st.imageURL)) {
+      if (
+        st.visibility === 'public' &&
+        st.imageURL &&
+        validatePhotoUrl(st.imageURL) === null &&
+        !seen.has(st.imageURL)
+      ) {
         seen.add(st.imageURL);
         list.push({
           id: `story_${st.id}`,
@@ -385,10 +402,10 @@ export function GroupChatView({
     return [...thumbs, ...remoteStoryThumbs];
   }, [thumbs, remoteStoryThumbs]);
 
-  const forwardTargetChats = useMemo(
-    () => allChats.filter((c) => c.id !== chat.id),
-    [allChats, chat.id],
-  );
+  const forwardTargetChats = useMemo(() => {
+    const prefsMap = loadAllChatPrefs(profile.uid);
+    return allChats.filter((c) => c.id !== chat.id && !prefsMap[c.id]?.blocked);
+  }, [allChats, chat.id, profile.uid]);
 
   const handleMediaSelected = (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -402,7 +419,18 @@ export function GroupChatView({
       thumbUrlsRef.current.push(url);
       return { id: `${Date.now()}_${idx}`, url, name: file.name, isLocal: true, file };
     });
-    setThumbs((prev) => [...added, ...prev].slice(0, 14));
+    setThumbs((prev) => {
+      const combined = [...added, ...prev];
+      const kept = combined.slice(0, 14);
+      const dropped = combined.slice(14);
+      for (const item of dropped) {
+        if (item.isLocal) {
+          URL.revokeObjectURL(item.url);
+          thumbUrlsRef.current = thumbUrlsRef.current.filter((u) => u !== item.url);
+        }
+      }
+      return kept;
+    });
     setSelectedThumb(added[0]);
     setThumbCaption('');
     setDrawer('plus');
@@ -420,6 +448,20 @@ export function GroupChatView({
           err instanceof Error
             ? err.message
             : 'Fotoğraf hazırlanamadı. Lütfen tekrar deneyin.',
+        );
+        return;
+      } finally {
+        setCompressingImage(false);
+      }
+    } else if (payloadUrl.startsWith('data:image/') && payloadUrl.length > 175000) {
+      setCompressingImage(true);
+      try {
+        payloadUrl = await recompressChatDataImageUrl(payloadUrl);
+      } catch (err) {
+        setToast(
+          err instanceof Error
+            ? err.message
+            : 'Fotoğraf boyutu küçültülemedi. Lütfen başka bir görsel seçin.',
         );
         return;
       } finally {
@@ -502,7 +544,9 @@ export function GroupChatView({
       rec.onresult = (event) => {
         const transcript = event.results?.[0]?.[0]?.transcript?.trim();
         if (transcript) {
-          setText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+          setText((prev) =>
+            (prev.trim() ? `${prev.trim()} ${transcript}` : transcript).slice(0, 1000),
+          );
           inputRef.current?.focus();
         }
       };
@@ -1416,6 +1460,7 @@ export function GroupChatView({
                         <img
                           src={imageData.url}
                           alt={imageData.caption || 'Paylaşılan görsel'}
+                          referrerPolicy="no-referrer"
                           className="w-[210px] sm:w-[240px] max-h-[240px] object-cover block bg-[#E8E8EE]"
                         />
                         {imageData.caption && (
@@ -1553,6 +1598,7 @@ export function GroupChatView({
             <img
               src={selectedThumb.url}
               alt={selectedThumb.name}
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
           </div>
@@ -1630,6 +1676,7 @@ export function GroupChatView({
                   <img
                     src={thumb.url}
                     alt={thumb.name}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
                 </button>
@@ -1642,6 +1689,8 @@ export function GroupChatView({
                   <button
                     type="button"
                     onClick={() => {
+                      URL.revokeObjectURL(thumb.url);
+                      thumbUrlsRef.current = thumbUrlsRef.current.filter((u) => u !== thumb.url);
                       setThumbs((prev) => prev.filter((item) => item.id !== thumb.id));
                       if (selectedThumb?.id === thumb.id) setSelectedThumb(null);
                     }}
@@ -1921,6 +1970,7 @@ export function GroupChatView({
           <img
             src={previewImage.url}
             alt={previewImage.caption || 'Görsel önizleme'}
+            referrerPolicy="no-referrer"
             onClick={(e) => e.stopPropagation()}
             className="max-w-full max-h-[80vh] rounded-2xl object-contain"
           />

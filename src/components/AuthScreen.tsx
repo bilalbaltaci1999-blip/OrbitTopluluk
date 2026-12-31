@@ -22,7 +22,18 @@ import authHeroImg from '../assets/images/auth_hero_community_1798661966442.jpg'
 type AuthMode = 'login' | 'register' | 'reset';
 type IntroPhase = 'show' | 'exit' | 'done';
 
-const PENDING_PROFILE_KEY = 'orbit_pending_onboarding';
+function pendingProfileKey(uid: string): string {
+  return `orbit_pending_onboarding_${uid}`;
+}
+
+function clearLegacyPendingOnboarding(): void {
+  try {
+    localStorage.removeItem('orbit_pending_onboarding');
+    localStorage.removeItem('mecra_pending_onboarding');
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function GoogleMark() {
   return (
@@ -81,6 +92,7 @@ export function AuthScreen() {
     setError(null);
     setSuccessMessage(null);
     setGoogleLoading(true);
+    clearLegacyPendingOnboarding();
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -102,6 +114,7 @@ export function AuthScreen() {
     }
 
     setSubmitting(true);
+    clearLegacyPendingOnboarding();
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err) {
@@ -134,12 +147,17 @@ export function AuthScreen() {
     }
 
     setSubmitting(true);
+    clearLegacyPendingOnboarding();
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       try {
         localStorage.setItem(
-          PENDING_PROFILE_KEY,
-          JSON.stringify({ displayName: displayName.trim(), username: cleanUsername }),
+          pendingProfileKey(cred.user.uid),
+          JSON.stringify({
+            uid: cred.user.uid,
+            displayName: displayName.trim(),
+            username: cleanUsername,
+          }),
         );
       } catch {
         // Ignore storage quota errors

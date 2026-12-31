@@ -1,12 +1,12 @@
-# Security Specification — Mecra Social Media App
+# Security Specification — Orbit Sohbet
 
 ## 1. Data Invariants
 1. **PII Isolation**: User email addresses live solely in `/users/{userId}`, readable and writable only by the owner (`userId == request.auth.uid`). Public `/profiles/{userId}` documents contain zero PII.
 2. **Email Verification Gate**: All standard writes and community reads require `request.auth != null && request.auth.token.email_verified == true`.
-3. **Unique Username Reservation**: Creating `/profiles/{userId}` requires atomically reserving `/usernames/{username}` in the same write batch (`existsAfter`).
-4. **Immutable Ownership & Timestamps**: `uid`, `authorId`, `id`, and `createdAt` can never change on update. All `createdAt` and `updatedAt` writes must equal `request.time`.
+3. **Unique Username Reservation & Cooldown**: Creating `/profiles/{userId}` requires atomically reserving `/usernames/{username}` in the same write batch (`existsAfter`), and displayName / username updates enforce a 7-day cooldown.
+4. **Immutable Ownership & Authentic Attribution**: `uid`, `authorId`, `id`, and `createdAt` can never change on update. `posts`, `stories`, and `chats/messages` creation verifies `authorName`/`authorUsername` (or `senderName`/`senderUsername`) match `/profiles/{uid}` and enforces `request.time`.
 5. **Atomic Like Synchronization**: Creating or deleting `/posts/{postId}/likes/{userId}` MUST atomically increment or decrement `/posts/{postId}.likesCount` by exactly 1 (`getAfter` / `existsAfter`).
-6. **Strict List Query Scoping**: Every `allow list` rule evaluates `resource.data` directly (`visibility == 'public'` or `uid == request.auth.uid`).
+6. **Strict List Query & Privacy Scoping**: Every `allow list` rule evaluates `resource.data` directly (`visibility == 'public'`, `uid == request.auth.uid`, or `uid in resource.data.allowedViewerIds`); `friends` stories additionally verify mutual `/follows/` edges on `get`.
 
 ## 2. Dirty Dozen Payloads (Must Return PERMISSION_DENIED)
 1. **Unverified User Profile Create**: `POST /profiles/uid_a` with `email_verified: false`.

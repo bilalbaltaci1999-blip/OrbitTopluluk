@@ -17,7 +17,7 @@ export class ErrorBoundary extends Component<Props, State> {
   };
 
   public static getDerivedStateFromError(error: Error): State {
-    let displayMessage = 'Beklenmeyen bir hata oluştu.';
+    let displayMessage = 'Beklenmeyen bir hata oluştu. Lütfen sayfayı yenileyin.';
     try {
       const parsed = JSON.parse(error.message) as { error?: string; operationType?: string };
       if (parsed.error?.toLowerCase().includes('quota exceeded')) {
@@ -27,7 +27,7 @@ export class ErrorBoundary extends Component<Props, State> {
         displayMessage = 'Bu işlem için yetkiniz bulunmuyor veya oturum doğrulaması eksik.';
       }
     } catch {
-      displayMessage = error.message || displayMessage;
+      // Keep generic user-facing error message without exposing internal details
     }
 
     return { hasError: true, message: displayMessage };

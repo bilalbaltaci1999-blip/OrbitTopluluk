@@ -26,6 +26,8 @@ import {
   cleanupExpiredStories,
   createGroupChat,
   fetchCloseFriendsStories,
+  fetchFollowerRelations,
+  fetchFollowingRelations,
   fetchFriendsStories,
   fetchMyStories,
   fetchPublicMembers,
@@ -34,7 +36,7 @@ import {
   fetchUserChats,
   fetchUserPosts,
 } from '../services/socialService';
-import type { GroupChat, PostItem, PublicProfile, StoryItem } from '../types';
+import type { FollowRelation, GroupChat, PostItem, PublicProfile, StoryItem } from '../types';
 import { Avatar } from './Avatar';
 import { CreateGroupChatView } from './CreateGroupChatView';
 import { GroupChatView } from './GroupChatView';
@@ -150,19 +152,33 @@ export function ActivityView({
           friendsStories,
           closeFriendsStories,
           ownStories,
+          followingList,
+          followerList,
         ] = await Promise.all([
           fetchUserPosts(profile.uid),
           fetchPublicMembers(),
           fetchPublicPosts('Tümü'),
           fetchUserChats(profile.uid),
           fetchPublicStories(),
-          fetchFriendsStories().catch(() => [] as StoryItem[]),
+          fetchFriendsStories(profile.uid).catch(() => [] as StoryItem[]),
           fetchCloseFriendsStories(profile.uid).catch(() => [] as StoryItem[]),
           fetchMyStories(profile.uid),
+          fetchFollowingRelations(profile.uid).catch(() => [] as FollowRelation[]),
+          fetchFollowerRelations(profile.uid).catch(() => [] as FollowRelation[]),
         ]);
+        const followingSet = new Set(followingList.map((r) => r.followingId));
+        const mutualUidSet = new Set(
+          followerList
+            .map((r) => r.followerId)
+            .filter((uid) => followingSet.has(uid)),
+        );
         const mergedStoriesMap = new Map<string, StoryItem>();
         for (const item of publicStories) mergedStoriesMap.set(item.id, item);
-        for (const item of friendsStories) mergedStoriesMap.set(item.id, item);
+        for (const item of friendsStories) {
+          if (item.authorId === profile.uid || mutualUidSet.has(item.authorId)) {
+            mergedStoriesMap.set(item.id, item);
+          }
+        }
         for (const item of closeFriendsStories) mergedStoriesMap.set(item.id, item);
         for (const item of ownStories) mergedStoriesMap.set(item.id, item);
         const mergedStories = Array.from(mergedStoriesMap.values()).sort(
@@ -256,11 +272,11 @@ export function ActivityView({
   const filteredChats = useMemo(() => {
     const base = !normalizedQuery
       ? chats
-      : chats.filter(
-          (c) =>
-            c.name.toLowerCase().includes(normalizedQuery) ||
-            c.lastMessageText.toLowerCase().includes(normalizedQuery),
-        );
+      : chats.filter((c) => {
+          if (c.name.toLowerCase().includes(normalizedQuery)) return true;
+          if (chatPrefsMap[c.id]?.blocked) return false;
+          return c.lastMessageText.toLowerCase().includes(normalizedQuery);
+        });
     return [...base].sort((a, b) => {
       const aPinned = chatPrefsMap[a.id]?.pinned ? 1 : 0;
       const bPinned = chatPrefsMap[b.id]?.pinned ? 1 : 0;
@@ -345,7 +361,7 @@ export function ActivityView({
         members={members}
         publicPosts={publicPosts}
         allChats={chats}
-        storyMedia={stories}
+        storyMedia={stories.filter((s) => s.visibility === 'public')}
         onChatUpdated={(updated) => {
           setSelectedChat(updated);
           setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
@@ -427,13 +443,15 @@ export function ActivityView({
             </span>
           </div>
           <p className="text-[13px] text-[#6B6880] truncate mt-0.5">
-            {chat.lastMessageText
-              ? `${isLastMine ? 'Sen: ' : ''}${
-                  chat.lastMessageText.startsWith('[IMG]')
-                    ? 'Fotoğraf'
-                    : chat.lastMessageText
-                }`
-              : `${chat.memberIds.length} üye · Sohbeti başlat`}
+            {chatPrefsMap[chat.id]?.blocked
+              ? 'Engellenmiş sohbet'
+              : chat.lastMessageText
+                ? `${isLastMine ? 'Sen: ' : ''}${
+                    chat.lastMessageText.startsWith('[IMG]')
+                      ? 'Fotoğraf'
+                      : chat.lastMessageText
+                  }`
+                : `${chat.memberIds.length} üye · Sohbeti başlat`}
           </p>
         </div>
         <ChevronRight className="w-4 h-4 text-[#C2C0D0] shrink-0" />

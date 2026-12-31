@@ -418,7 +418,7 @@ export function EditProfileView({
             ) : (
               <button
                 type="submit"
-                disabled={saving || isUnchanged || isUsernameBlocked}
+                disabled={saving || processingPhoto || isUnchanged || isUsernameBlocked}
                 className="h-9 px-2 text-[15px] font-semibold text-[#0E9FA5] hover:opacity-80 cursor-pointer disabled:text-[#A5A3B5] disabled:cursor-default inline-flex items-center gap-1"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Kaydet'}

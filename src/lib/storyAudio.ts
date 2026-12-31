@@ -1,3 +1,5 @@
+import { isSafeExternalHttpsUrl } from './validation';
+
 export type StoryAudioProvider = 'direct' | 'youtube' | 'spotify' | 'tiktok';
 
 export interface ParsedStoryAudio {
@@ -8,7 +10,7 @@ export interface ParsedStoryAudio {
   mediaId: string | null;
 }
 
-const DIRECT_AUDIO_EXT_RE = /\.(mp3|m4a|wav|ogg|aac|flac|webm|opus)(\?|#|$)/i;
+const DIRECT_AUDIO_EXT_RE = /\.(mp3|m4a|wav|ogg|aac|flac|webm|opus)$/i;
 
 function extractYouTubeId(url: URL): string | null {
   const host = url.hostname.replace(/^www\./, '').toLowerCase();
@@ -76,7 +78,7 @@ function extractTikTokVideoId(url: URL): string | null {
  */
 export function parseStoryAudioURL(rawUrl?: string | null): ParsedStoryAudio | null {
   const trimmed = (rawUrl ?? '').trim();
-  if (!trimmed || !trimmed.startsWith('https://')) return null;
+  if (!isSafeExternalHttpsUrl(trimmed)) return null;
 
   let parsed: URL;
   try {
@@ -84,14 +86,14 @@ export function parseStoryAudioURL(rawUrl?: string | null): ParsedStoryAudio | n
   } catch {
     return null;
   }
-  if (parsed.protocol !== 'https:') return null;
 
+  const normalizedHref = parsed.href;
   const ytId = extractYouTubeId(parsed);
   if (ytId) {
     return {
       provider: 'youtube',
       label: 'YouTube',
-      sourceURL: trimmed,
+      sourceURL: normalizedHref,
       mediaId: ytId,
       embedURL: `https://www.youtube.com/embed/${ytId}?autoplay=1&loop=1&playlist=${ytId}&enablejsapi=1&playsinline=1&mute=1&controls=0&rel=0&modestbranding=1`,
     };
@@ -102,7 +104,7 @@ export function parseStoryAudioURL(rawUrl?: string | null): ParsedStoryAudio | n
     return {
       provider: 'spotify',
       label: 'Spotify',
-      sourceURL: trimmed,
+      sourceURL: normalizedHref,
       mediaId: spotify.id,
       embedURL: `https://open.spotify.com/embed/${spotify.type}/${spotify.id}?utm_source=generator&theme=0`,
     };
@@ -113,13 +115,13 @@ export function parseStoryAudioURL(rawUrl?: string | null): ParsedStoryAudio | n
     return {
       provider: 'tiktok',
       label: 'TikTok',
-      sourceURL: trimmed,
+      sourceURL: normalizedHref,
       mediaId: tiktokId,
       embedURL: `https://www.tiktok.com/embed/v2/${tiktokId}`,
     };
   }
 
-  // Fallback: direct audio URL (accept known extensions or any non-shortener https stream)
+  // Fallback: require an explicit audio file extension on the URL path
   const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
   if (
     host === 'vm.tiktok.com' ||
@@ -130,11 +132,11 @@ export function parseStoryAudioURL(rawUrl?: string | null): ParsedStoryAudio | n
     return null;
   }
 
-  if (DIRECT_AUDIO_EXT_RE.test(trimmed) || !/(youtube|spotify|tiktok)\./i.test(host)) {
+  if (DIRECT_AUDIO_EXT_RE.test(parsed.pathname)) {
     return {
       provider: 'direct',
       label: 'Ses',
-      sourceURL: trimmed,
+      sourceURL: normalizedHref,
       mediaId: null,
       embedURL: null,
     };

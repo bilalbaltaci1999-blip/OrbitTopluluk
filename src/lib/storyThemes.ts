@@ -1,4 +1,6 @@
-import type { StoryTheme } from '../types';
+import { validateStoryAudioInput } from './storyAudio';
+import { validatePhotoUrl } from './validation';
+import type { StoryDraft, StoryTheme } from '../types';
 
 export interface StoryThemeOption {
   id: StoryTheme;
@@ -40,6 +42,48 @@ export const STORY_THEMES: StoryThemeOption[] = [
   },
 ];
 
+const VALID_THEMES = new Set<StoryTheme>(STORY_THEMES.map((t) => t.id));
+
 export function getStoryThemeClass(theme: StoryTheme): string {
   return STORY_THEMES.find((t) => t.id === theme)?.gradientClass ?? STORY_THEMES[0].gradientClass;
+}
+
+export function loadStoryDrafts(uid: string): StoryDraft[] {
+  try {
+    const raw = localStorage.getItem(`orbit_story_drafts_${uid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const safe: StoryDraft[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const d = item as Partial<StoryDraft>;
+      if (typeof d.id !== 'string' || !d.id.trim()) continue;
+      const safeText = typeof d.text === 'string' ? d.text.slice(0, 280) : '';
+      const rawImage = typeof d.imageURL === 'string' ? d.imageURL.trim() : '';
+      if (rawImage && validatePhotoUrl(rawImage) !== null) continue;
+      if (!safeText.trim() && !rawImage) continue;
+      const rawAudio = typeof d.audioURL === 'string' ? d.audioURL.trim() : '';
+      const safeAudio =
+        rawAudio && validateStoryAudioInput(rawAudio) === null ? rawAudio : '';
+      const safeTheme: StoryTheme =
+        d.theme && VALID_THEMES.has(d.theme) ? d.theme : 'indigo';
+      safe.push({
+        id: d.id,
+        text: safeText,
+        theme: safeTheme,
+        imageURL: rawImage,
+        audioURL: safeAudio || undefined,
+        audioTitle:
+          safeAudio && typeof d.audioTitle === 'string'
+            ? d.audioTitle.slice(0, 80)
+            : undefined,
+        savedAt: typeof d.savedAt === 'number' ? d.savedAt : Date.now(),
+      });
+      if (safe.length >= 20) break;
+    }
+    return safe;
+  } catch {
+    return [];
+  }
 }

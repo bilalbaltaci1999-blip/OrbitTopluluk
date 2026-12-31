@@ -24,8 +24,9 @@ import type { AuthProviderKind, PublicProfile } from '../types';
 import { Avatar } from './Avatar';
 import profileBannerImg from '../assets/images/profile_banner_minimal_1798661966515.jpg';
 
-const PENDING_PROFILE_KEY = 'orbit_pending_onboarding';
-const LEGACY_PENDING_PROFILE_KEY = 'mecra_pending_onboarding';
+function pendingProfileKey(uid: string): string {
+  return `orbit_pending_onboarding_${uid}`;
+}
 
 interface OnboardingScreenProps {
   user: User;
@@ -34,15 +35,22 @@ interface OnboardingScreenProps {
 
 function getInitialDraft(user: User): { displayName: string; username: string } {
   try {
-    const raw =
-      localStorage.getItem(PENDING_PROFILE_KEY) ??
-      localStorage.getItem(LEGACY_PENDING_PROFILE_KEY);
+    localStorage.removeItem('orbit_pending_onboarding');
+    localStorage.removeItem('mecra_pending_onboarding');
+    const raw = localStorage.getItem(pendingProfileKey(user.uid));
     if (raw) {
-      const parsed = JSON.parse(raw) as { displayName?: string; username?: string };
-      return {
-        displayName: parsed.displayName || user.displayName || '',
-        username: parsed.username || '',
+      const parsed = JSON.parse(raw) as {
+        uid?: string;
+        displayName?: string;
+        username?: string;
       };
+      if (parsed && parsed.uid === user.uid) {
+        return {
+          displayName: parsed.displayName || user.displayName || '',
+          username: parsed.username || '',
+        };
+      }
+      localStorage.removeItem(pendingProfileKey(user.uid));
     }
   } catch {
     // Ignore storage read errors
@@ -203,8 +211,9 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
       });
 
       try {
-        localStorage.removeItem(PENDING_PROFILE_KEY);
-        localStorage.removeItem(LEGACY_PENDING_PROFILE_KEY);
+        localStorage.removeItem(pendingProfileKey(user.uid));
+        localStorage.removeItem('orbit_pending_onboarding');
+        localStorage.removeItem('mecra_pending_onboarding');
       } catch {
         // Ignore storage errors
       }

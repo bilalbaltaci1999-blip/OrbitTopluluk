@@ -33,13 +33,16 @@ service cloud.firestore {
     }
 
     function isValidOptionalUrl(url) {
-      return url is string && url.size() <= 500 && (url == '' || url.matches('^https://.*'));
+      return url is string && url.size() <= 500 && (
+        url == '' ||
+        url.matches('^https://[^\\s/?#@\\[\\]:]+(\\.[^\\s/?#@\\[\\]:]+)*\\.[a-zA-Z][a-zA-Z0-9-]*([/?#][^\\s]*)?$')
+      );
     }
 
     function isValidOptionalAvatar(url) {
       return url is string && (
         url == '' ||
-        (url.size() <= 500 && url.matches('^https://.*')) ||
+        (url.size() <= 500 && url.matches('^https://[^\\s/?#@\\[\\]:]+(\\.[^\\s/?#@\\[\\]:]+)*\\.[a-zA-Z][a-zA-Z0-9-]*([/?#][^\\s]*)?$')) ||
         (url.size() <= 50000 && url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
       );
     }
@@ -47,7 +50,7 @@ service cloud.firestore {
     function isValidOptionalImage(url) {
       return url is string && (
         url == '' ||
-        (url.size() <= 500 && url.matches('^https://.*')) ||
+        (url.size() <= 500 && url.matches('^https://[^\\s/?#@\\[\\]:]+(\\.[^\\s/?#@\\[\\]:]+)*\\.[a-zA-Z][a-zA-Z0-9-]*([/?#][^\\s]*)?$')) ||
         (url.size() <= 240000 && url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
       );
     }
@@ -56,7 +59,7 @@ service cloud.firestore {
       return url is string && (
         url == '' ||
         url.matches('^preset:(indigo|sunset|midnight|emerald|rose|ocean|lavender|peach)$') ||
-        (url.size() <= 500 && url.matches('^https://.*')) ||
+        (url.size() <= 500 && url.matches('^https://[^\\s/?#@\\[\\]:]+(\\.[^\\s/?#@\\[\\]:]+)*\\.[a-zA-Z][a-zA-Z0-9-]*([/?#][^\\s]*)?$')) ||
         (url.size() <= 240000 && url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
       );
     }
@@ -67,6 +70,7 @@ service cloud.firestore {
         data.keys().hasOnly(['uid', 'email', 'authProvider', 'createdAt', 'updatedAt']) &&
         data.uid is string && data.uid == request.auth.uid && isValidId(data.uid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
         data.authProvider in ['google', 'password'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -128,6 +132,8 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
         isValidId(data.createdBy) &&
         data.memberIds is list && data.memberIds.size() >= 2 && data.memberIds.size() <= 30 &&
+        isValidId(data.memberIds[0]) && isValidId(data.memberIds[1]) &&
+        data.memberIds[0] != data.memberIds[1] &&
         data.lastMessageText is string && data.lastMessageText.size() <= 240 &&
         data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128 &&
         data.createdAt is timestamp &&
@@ -160,7 +166,11 @@ service cloud.firestore {
         isValidOptionalImage(data.imageURL) &&
         (!('audioURL' in data) || isValidOptionalUrl(data.audioURL)) &&
         (!('audioTitle' in data) || (data.audioTitle is string && data.audioTitle.size() <= 80)) &&
-        (!('allowedViewerIds' in data) || (data.allowedViewerIds is list && data.allowedViewerIds.size() <= 50)) &&
+        (!('allowedViewerIds' in data) || (
+          data.allowedViewerIds is list &&
+          data.allowedViewerIds.size() <= 50 &&
+          (data.allowedViewerIds.size() == 0 || isValidId(data.allowedViewerIds[0]))
+        )) &&
         (data.text.size() >= 1 || data.imageURL != '') &&
         data.visibility in ['public', 'friends', 'close_friends', 'private'] &&
         data.createdAt is timestamp &&
@@ -177,6 +187,7 @@ service cloud.firestore {
         isValidOptionalImage(data.coverImageURL) &&
         data.coverText is string && data.coverText.size() <= 120 &&
         data.storyIds is list && data.storyIds.size() >= 1 && data.storyIds.size() <= 50 &&
+        isValidId(data.storyIds[0]) &&
         data.visibility == 'public' &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -304,7 +315,10 @@ service cloud.firestore {
         incoming().likesCount == 0 &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/profiles/$(request.auth.uid));
+        exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+        incoming().authorUsername == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username &&
+        incoming().authorName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.displayName &&
+        incoming().authorPhotoURL == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.photoURL;
       allow update: if isVerified() &&
         isValidId(postId) &&
         isValidPost(incoming(), postId) &&
@@ -414,7 +428,11 @@ service cloud.firestore {
           incoming().senderId == request.auth.uid &&
           incoming().createdAt == request.time &&
           exists(/databases/$(database)/documents/chats/$(chatId)) &&
-          (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds);
+          (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds) &&
+          exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+          incoming().senderUsername == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username &&
+          incoming().senderName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.displayName &&
+          incoming().senderPhotoURL == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.photoURL;
         allow update: if false;
         allow delete: if isVerified() &&
           isValidId(chatId) &&
@@ -428,17 +446,40 @@ service cloud.firestore {
       allow get: if isVerified() &&
         isValidId(storyId) &&
         (
-          existing().visibility == 'public' ||
-          existing().visibility == 'friends' ||
           existing().authorId == request.auth.uid ||
-          (existing().visibility == 'close_friends' && 'allowedViewerIds' in existing() && request.auth.uid in existing().allowedViewerIds)
+          (
+            (!('expiresAt' in existing()) || existing().expiresAt > request.time) &&
+            (
+              existing().visibility == 'public' ||
+              (
+                existing().visibility == 'friends' &&
+                'allowedViewerIds' in existing() &&
+                request.auth.uid in existing().allowedViewerIds &&
+                exists(/databases/$(database)/documents/follows/$(existing().authorId + '_' + request.auth.uid)) &&
+                exists(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + existing().authorId))
+              ) ||
+              (
+                existing().visibility == 'close_friends' &&
+                'allowedViewerIds' in existing() &&
+                request.auth.uid in existing().allowedViewerIds
+              )
+            )
+          )
         );
       allow list: if isVerified() &&
         (
           resource.data.visibility == 'public' ||
-          resource.data.visibility == 'friends' ||
           resource.data.authorId == request.auth.uid ||
-          (resource.data.visibility == 'close_friends' && 'allowedViewerIds' in resource.data && request.auth.uid in resource.data.allowedViewerIds)
+          (
+            resource.data.visibility == 'friends' &&
+            'allowedViewerIds' in resource.data &&
+            request.auth.uid in resource.data.allowedViewerIds
+          ) ||
+          (
+            resource.data.visibility == 'close_friends' &&
+            'allowedViewerIds' in resource.data &&
+            request.auth.uid in resource.data.allowedViewerIds
+          )
         );
       allow create: if isVerified() &&
         isValidId(storyId) &&
@@ -449,7 +490,15 @@ service cloud.firestore {
           incoming().expiresAt > request.time + duration.value(23, 'h') &&
           incoming().expiresAt <= request.time + duration.value(25, 'h')
         )) &&
-        exists(/databases/$(database)/documents/profiles/$(request.auth.uid));
+        (
+          incoming().visibility in ['friends', 'close_friends'] ||
+          !('allowedViewerIds' in incoming()) ||
+          incoming().allowedViewerIds.size() == 0
+        ) &&
+        exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+        incoming().authorUsername == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username &&
+        incoming().authorName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.displayName &&
+        incoming().authorPhotoURL == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.photoURL;
       allow update: if isVerified() &&
         isValidId(storyId) &&
         isValidStory(incoming(), storyId) &&
@@ -457,6 +506,11 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().authorId == existing().authorId &&
         incoming().createdAt == existing().createdAt &&
+        (
+          incoming().visibility in ['friends', 'close_friends'] ||
+          !('allowedViewerIds' in incoming()) ||
+          incoming().allowedViewerIds.size() == 0
+        ) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['text', 'visibility', 'audioURL', 'audioTitle', 'allowedViewerIds']);
       allow delete: if isVerified() &&
         isValidId(storyId) &&
@@ -476,7 +530,14 @@ service cloud.firestore {
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/profiles/$(request.auth.uid));
+        exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+        (
+          !exists(/databases/$(database)/documents/stories/$(incoming().storyIds[0])) ||
+          (
+            get(/databases/$(database)/documents/stories/$(incoming().storyIds[0])).data.authorId == request.auth.uid &&
+            get(/databases/$(database)/documents/stories/$(incoming().storyIds[0])).data.visibility == 'public'
+          )
+        );
       allow update: if isVerified() &&
         isValidId(highlightId) &&
         isValidHighlight(incoming(), highlightId) &&

@@ -76,11 +76,13 @@ const QR_THEMES: QrTheme[] = [
   },
 ];
 
-const QR_THEME_STORAGE_KEY = 'orbit_qr_theme_index';
+function qrThemeStorageKey(uid: string): string {
+  return `orbit_qr_theme_index_${uid}`;
+}
 
-function loadInitialThemeIndex(): number {
+function loadInitialThemeIndex(uid: string): number {
   try {
-    const raw = localStorage.getItem(QR_THEME_STORAGE_KEY);
+    const raw = localStorage.getItem(qrThemeStorageKey(uid));
     if (!raw) return 0;
     const parsed = Number.parseInt(raw, 10);
     if (Number.isFinite(parsed) && parsed >= 0 && parsed < QR_THEMES.length) {
@@ -100,7 +102,9 @@ function isInFinderZone(row: number, col: number, size: number): boolean {
 }
 
 export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
-  const [themeIndex, setThemeIndex] = useState<number>(loadInitialThemeIndex);
+  const [themeIndex, setThemeIndex] = useState<number>(() =>
+    loadInitialThemeIndex(profile.uid),
+  );
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedHandle, setCopiedHandle] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -159,7 +163,7 @@ export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
     const next = (themeIndex + 1) % QR_THEMES.length;
     setThemeIndex(next);
     try {
-      localStorage.setItem(QR_THEME_STORAGE_KEY, String(next));
+      localStorage.setItem(qrThemeStorageKey(profile.uid), String(next));
     } catch {
       // Ignore storage errors
     }

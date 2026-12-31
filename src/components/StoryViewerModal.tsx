@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
   Check,
@@ -26,6 +26,8 @@ import {
   createStory,
   createStoryHighlight,
   deleteStory,
+  fetchFollowerRelations,
+  fetchFollowingRelations,
   updateStory,
 } from '../services/socialService';
 import { formatRemainingTime, getStoryExpiresAtMs } from '../lib/expiration';
@@ -34,6 +36,7 @@ import { getStoryThemeClass } from '../lib/storyThemes';
 import { parseStoryAudioURL, validateStoryAudioInput } from '../lib/storyAudio';
 import { StoryShareSheet } from './StoryShareSheet';
 import type {
+  FollowRelation,
   PublicProfile,
   StoryHighlight,
   StoryItem,
@@ -94,23 +97,13 @@ function getCanvasGradientColors(theme: StoryTheme): [string, string, string] {
   }
 }
 
-function downloadStoryAsPng(story: StoryItem): void {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1080;
-  canvas.height = 1920;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  const [c1, c2, c3] = getCanvasGradientColors(story.theme);
-  const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-  grad.addColorStop(0, c1);
-  grad.addColorStop(0.5, c2);
-  grad.addColorStop(1, c3);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
+function drawStoryOverlayAndText(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  story: StoryItem,
+): void {
   // Author label at top
-  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
   ctx.font = '600 40px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(`@${story.authorUsername}`, 72, 120);
@@ -142,14 +135,77 @@ function downloadStoryAsPng(story: StoryItem): void {
   }
 
   // Brand footer
-  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
   ctx.font = '600 32px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('Orbit Sohbet', canvas.width / 2, canvas.height - 96);
+}
+
+function loadStoryImageForCanvas(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (!src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Görsel yüklenemedi.'));
+    img.src = src;
+  });
+}
+
+async function downloadStoryAsPng(story: StoryItem): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1920;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const paintGradient = () => {
+    const [c1, c2, c3] = getCanvasGradientColors(story.theme);
+    const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    grad.addColorStop(0, c1);
+    grad.addColorStop(0.5, c2);
+    grad.addColorStop(1, c3);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  };
+
+  paintGradient();
+
+  if (story.imageURL) {
+    try {
+      const img = await loadStoryImageForCanvas(story.imageURL);
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      if (iw > 0 && ih > 0) {
+        const scale = Math.max(canvas.width / iw, canvas.height / ih);
+        const dw = iw * scale;
+        const dh = ih * scale;
+        const dx = (canvas.width - dw) / 2;
+        const dy = (canvas.height - dh) / 2;
+        ctx.drawImage(img, dx, dy, dw, dh);
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+    } catch {
+      paintGradient();
+    }
+  }
+
+  drawStoryOverlayAndText(ctx, canvas, story);
+
+  let dataUrl: string;
+  try {
+    dataUrl = canvas.toDataURL('image/png');
+  } catch {
+    paintGradient();
+    drawStoryOverlayAndText(ctx, canvas, story);
+    dataUrl = canvas.toDataURL('image/png');
+  }
 
   const link = document.createElement('a');
   link.download = `orbit-hikaye-${story.id.slice(0, 8)}.png`;
-  link.href = canvas.toDataURL('image/png');
+  link.href = dataUrl;
   link.click();
 }
 
@@ -175,11 +231,33 @@ export function StoryViewerModal({
   const [audioUrlDraft, setAudioUrlDraft] = useState('');
   const [audioTitleDraft, setAudioTitleDraft] = useState('');
   const [closeFriendsDraft, setCloseFriendsDraft] = useState<string[]>([]);
+  const [followingIds, setFollowingIds] = useState<Set<string>>(new Set());
+  const [followerIds, setFollowerIds] = useState<Set<string>>(new Set());
   const [mentionQuery, setMentionQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const ytIframeRef = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchFollowingRelations(currentUser.uid).catch(() => [] as FollowRelation[]),
+      fetchFollowerRelations(currentUser.uid).catch(() => [] as FollowRelation[]),
+    ]).then(([followingList, followerList]) => {
+      if (!active) return;
+      setFollowingIds(new Set(followingList.map((r) => r.followingId)));
+      setFollowerIds(new Set(followerList.map((r) => r.followerId)));
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser.uid]);
+
+  const mutualFriends = useMemo(
+    () => members.filter((m) => followingIds.has(m.uid) && followerIds.has(m.uid)),
+    [members, followingIds, followerIds],
+  );
 
   const safeIndex = Math.min(index, Math.max(0, stories.length - 1));
   const active = stories[safeIndex];
@@ -274,6 +352,7 @@ export function StoryViewerModal({
 
   const isMine = active.authorId === currentUser.uid;
   const currentVisibility: StoryVisibility = active.visibility;
+  const isPublicStory = currentVisibility === 'public';
   const savedCloseFriendIds = active.allowedViewerIds ?? [];
 
   const openSettingsSheet = () => {
@@ -283,6 +362,10 @@ export function StoryViewerModal({
 
   const handleCreateHighlight = async () => {
     if (busy) return;
+    if (active.visibility !== 'public') {
+      setToast('Yalnızca herkese açık hikâyeler öne çıkarılabilir.');
+      return;
+    }
     setBusy(true);
     try {
       const created = await createStoryHighlight({
@@ -304,6 +387,10 @@ export function StoryViewerModal({
 
   const handleConvertToPost = async () => {
     if (busy) return;
+    if (active.visibility !== 'public') {
+      setToast('Yalnızca herkese açık hikâyeler gönderiye dönüştürülebilir.');
+      return;
+    }
     const rawText = active.text.trim();
     const postContent = isMine
       ? rawText || 'Hikâyemden paylaşıldı.'
@@ -328,6 +415,10 @@ export function StoryViewerModal({
 
   const handleRepostToStory = async () => {
     if (busy) return;
+    if (active.visibility !== 'public') {
+      setToast('Yalnızca herkese açık hikâyeler hikâyenizde paylaşılabilir.');
+      return;
+    }
     const rawText = active.text.trim();
     const repostText = isMine
       ? (rawText || 'Hikâyem yeniden paylaşıldı.').slice(0, 280)
@@ -364,8 +455,22 @@ export function StoryViewerModal({
     if (busy || active.visibility === nextVisibility) return;
     setBusy(true);
     try {
-      await updateStory({ storyId: active.id, visibility: nextVisibility });
-      onStoryUpdated({ ...active, visibility: nextVisibility });
+      const nextAllowedViewerIds =
+        nextVisibility === 'friends'
+          ? mutualFriends.map((m) => m.uid).slice(0, 50)
+          : nextVisibility === 'close_friends'
+            ? active.allowedViewerIds ?? []
+            : [];
+      await updateStory({
+        storyId: active.id,
+        visibility: nextVisibility,
+        allowedViewerIds: nextAllowedViewerIds,
+      });
+      onStoryUpdated({
+        ...active,
+        visibility: nextVisibility,
+        allowedViewerIds: nextAllowedViewerIds,
+      });
       setToast(visibilitySuccessMessage[nextVisibility]);
     } catch {
       setToast('Ayar güncellenemedi.');
@@ -485,10 +590,14 @@ export function StoryViewerModal({
     }
   };
 
-  const handleDownload = () => {
-    downloadStoryAsPng(active);
-    setSheet(null);
-    setToast('Hikâye indirildi.');
+  const handleDownload = async () => {
+    try {
+      await downloadStoryAsPng(active);
+      setSheet(null);
+      setToast('Hikâye indirildi.');
+    } catch {
+      setToast('Hikâye indirilemedi.');
+    }
   };
 
   const filteredMentions = members.filter((m) => {
@@ -828,7 +937,7 @@ export function StoryViewerModal({
         {isMine ? (
           <div className="relative flex items-center gap-2.5">
             {/* Floating Tooltip: Hikâye Öne Çıkanları oluşturun */}
-            {showHighlightTip && sheet === null && (
+            {isPublicStory && showHighlightTip && sheet === null && (
               <div className="absolute bottom-11 right-14 whitespace-nowrap bg-[#2C2C2E] text-white text-[12px] font-medium px-3.5 py-2 rounded-lg shadow-lg pointer-events-none">
                 Hikâye Öne Çıkanları oluşturun
                 <span
@@ -838,19 +947,21 @@ export function StoryViewerModal({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setShowHighlightTip(false);
-                setHighlightTitle('');
-                setSheet('highlight');
-              }}
-              aria-label="Yeni Öne Çıkan oluştur"
-              title="Öne Çıkan oluştur"
-              className="w-8 h-8 rounded-full border-[1.8px] border-white/90 flex items-center justify-center text-white hover:bg-white/15 transition-colors cursor-pointer"
-            >
-              <Star className="w-4 h-4 fill-white" />
-            </button>
+            {isPublicStory && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHighlightTip(false);
+                  setHighlightTitle('');
+                  setSheet('highlight');
+                }}
+                aria-label="Yeni Öne Çıkan oluştur"
+                title="Öne Çıkan oluştur"
+                className="w-8 h-8 rounded-full border-[1.8px] border-white/90 flex items-center justify-center text-white hover:bg-white/15 transition-colors cursor-pointer"
+              >
+                <Star className="w-4 h-4 fill-white" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -880,17 +991,19 @@ export function StoryViewerModal({
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleRepostToStory()}
-              aria-label="Hikâyemde paylaş"
-              title="Hikâyemde paylaş"
-              className="h-9 px-3 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <Repeat2 className="w-4 h-4" strokeWidth={2.1} />
-              <span>Hikâyemde paylaş</span>
-            </button>
+            {isPublicStory && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleRepostToStory()}
+                aria-label="Hikâyemde paylaş"
+                title="Hikâyemde paylaş"
+                className="h-9 px-3 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Repeat2 className="w-4 h-4" strokeWidth={2.1} />
+                <span>Hikâyemde paylaş</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSheet('share')}
@@ -920,7 +1033,7 @@ export function StoryViewerModal({
               busy={busy}
               onClose={() => setSheet(null)}
               onToast={(msg) => setToast(msg)}
-              onDownload={handleDownload}
+              onDownload={() => void handleDownload()}
               onRepostToStory={() => void handleRepostToStory()}
               onConvertToPost={() => void handleConvertToPost()}
               onOpenSettings={isMine ? openSettingsSheet : undefined}
@@ -1041,24 +1154,26 @@ export function StoryViewerModal({
                   </span>
                 </button>
 
-                {/* 2. Gönderi olarak oluştur */}
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleConvertToPost()}
-                  className="flex flex-col items-center gap-2 w-[72px] shrink-0 cursor-pointer group disabled:opacity-50"
-                >
-                  <span className="w-14 h-14 rounded-full bg-[#F1F1F3] group-hover:bg-[#E7E7EC] flex items-center justify-center transition-colors">
-                    {busy ? (
-                      <Loader2 className="w-5 h-5 animate-spin text-[#1E1B2E]" />
-                    ) : (
-                      <Sparkles className="w-6 h-6 text-[#1E1B2E]" strokeWidth={1.9} />
-                    )}
-                  </span>
-                  <span className="text-[11px] leading-tight text-[#1E1B2E] text-center">
-                    Gönderi olarak oluştur
-                  </span>
-                </button>
+                {/* 2. Gönderi olarak oluştur (yalnızca herkese açık hikâyeler) */}
+                {isPublicStory && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleConvertToPost()}
+                    className="flex flex-col items-center gap-2 w-[72px] shrink-0 cursor-pointer group disabled:opacity-50"
+                  >
+                    <span className="w-14 h-14 rounded-full bg-[#F1F1F3] group-hover:bg-[#E7E7EC] flex items-center justify-center transition-colors">
+                      {busy ? (
+                        <Loader2 className="w-5 h-5 animate-spin text-[#1E1B2E]" />
+                      ) : (
+                        <Sparkles className="w-6 h-6 text-[#1E1B2E]" strokeWidth={1.9} />
+                      )}
+                    </span>
+                    <span className="text-[11px] leading-tight text-[#1E1B2E] text-center">
+                      Gönderi olarak oluştur
+                    </span>
+                  </button>
+                )}
 
                 {/* 3. Ayarlar */}
                 <button
@@ -1126,7 +1241,7 @@ export function StoryViewerModal({
                 {/* 7. İndir */}
                 <button
                   type="button"
-                  onClick={handleDownload}
+                  onClick={() => void handleDownload()}
                   className="flex flex-col items-center gap-2 w-[72px] shrink-0 cursor-pointer group"
                 >
                   <span className="w-14 h-14 rounded-full bg-[#F1F1F3] group-hover:bg-[#E7E7EC] flex items-center justify-center transition-colors">
@@ -1237,7 +1352,7 @@ export function StoryViewerModal({
                       onClick={() => setSheet('friends')}
                       className="mt-0.5 inline-flex items-center gap-0.5 text-[12px] text-[#737380] hover:text-[#1E1B2E] cursor-pointer"
                     >
-                      <span>Geri takip ettiğiniz takipçiler · {members.length} arkadaş</span>
+                      <span>Geri takip ettiğiniz takipçiler · {mutualFriends.length} arkadaş</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -1353,12 +1468,12 @@ export function StoryViewerModal({
               </div>
 
               <div className="overflow-y-auto divide-y divide-[#F2F2F6]">
-                {members.length === 0 ? (
+                {mutualFriends.length === 0 ? (
                   <p className="py-8 text-center text-xs text-[#6B6880]">
-                    Henüz görüntülenecek arkadaş bulunmuyor.
+                    Henüz karşılıklı takipleştiğiniz arkadaş bulunmuyor.
                   </p>
                 ) : (
-                  members.map((m) => (
+                  mutualFriends.map((m) => (
                     <div
                       key={m.uid}
                       className="w-full py-2.5 flex items-center gap-3"
@@ -1416,11 +1531,16 @@ export function StoryViewerModal({
                         key={m.uid}
                         type="button"
                         onClick={() =>
-                          setCloseFriendsDraft((prev) =>
-                            prev.includes(m.uid)
-                              ? prev.filter((id) => id !== m.uid)
-                              : [...prev, m.uid],
-                          )
+                          setCloseFriendsDraft((prev) => {
+                            if (prev.includes(m.uid)) {
+                              return prev.filter((id) => id !== m.uid);
+                            }
+                            if (prev.length >= 50) {
+                              setToast('En fazla 50 yakın arkadaş seçebilirsiniz.');
+                              return prev;
+                            }
+                            return [...prev, m.uid];
+                          })
                         }
                         className="w-full py-2.5 flex items-center gap-3 text-left cursor-pointer hover:bg-[#FAFAFC]"
                       >

@@ -44,7 +44,7 @@ import {
 } from '../lib/expiration';
 import { mapFirestoreError } from '../lib/firestoreErrors';
 import { getProfileBannerPreset } from '../lib/profileBanners';
-import { getStoryThemeClass } from '../lib/storyThemes';
+import { getStoryThemeClass, loadStoryDrafts } from '../lib/storyThemes';
 import {
   cleanupExpiredStories,
   deletePost,
@@ -53,6 +53,7 @@ import {
   fetchFollowingRelations,
   fetchMyStories,
   fetchPublicMembers,
+  fetchPublicPosts,
   fetchUserHighlights,
   fetchUserLikedPostIds,
   fetchUserPosts,
@@ -77,17 +78,6 @@ interface ProfileViewProps {
   onProfileUpdated: (next: PublicProfile) => void;
   onPostsCountDelta: (delta: number) => void;
   onSignOut: () => void;
-}
-
-function loadStoryDrafts(uid: string): StoryDraft[] {
-  try {
-    const raw = localStorage.getItem(`orbit_story_drafts_${uid}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as StoryDraft[]) : [];
-  } catch {
-    return [];
-  }
 }
 
 export function ProfileView({
@@ -120,6 +110,7 @@ export function ProfileView({
 
   // Real Firestore data
   const [posts, setPosts] = useState<PostItem[]>([]);
+  const [publicPosts, setPublicPosts] = useState<PostItem[]>([]);
   const [highlights, setHighlights] = useState<StoryHighlight[]>([]);
   const [myStories, setMyStories] = useState<StoryItem[]>([]);
   const [members, setMembers] = useState<PublicProfile[]>([]);
@@ -192,26 +183,35 @@ export function ProfileView({
       setLoadingPosts(true);
       setProfileError(null);
       try {
-        const [list, highlightList, storyList, memberList, followingList, followerList] =
-          await Promise.all([
-            fetchUserPosts(profile.uid),
-            fetchUserHighlights(profile.uid).catch(() => [] as StoryHighlight[]),
-            fetchMyStories(profile.uid).catch(() => [] as StoryItem[]),
-            fetchPublicMembers().catch(() => [] as PublicProfile[]),
-            fetchFollowingRelations(profile.uid).catch(() => [] as FollowRelation[]),
-            fetchFollowerRelations(profile.uid).catch(() => [] as FollowRelation[]),
-          ]);
+        const [
+          list,
+          publicList,
+          highlightList,
+          storyList,
+          memberList,
+          followingList,
+          followerList,
+        ] = await Promise.all([
+          fetchUserPosts(profile.uid),
+          fetchPublicPosts('Tümü').catch(() => [] as PostItem[]),
+          fetchUserHighlights(profile.uid).catch(() => [] as StoryHighlight[]),
+          fetchMyStories(profile.uid).catch(() => [] as StoryItem[]),
+          fetchPublicMembers().catch(() => [] as PublicProfile[]),
+          fetchFollowingRelations(profile.uid).catch(() => [] as FollowRelation[]),
+          fetchFollowerRelations(profile.uid).catch(() => [] as FollowRelation[]),
+        ]);
         if (!active) return;
         setPosts(list);
+        setPublicPosts(publicList);
         setHighlights(highlightList);
         setMyStories(storyList);
         setMembers(memberList.filter((m) => m.uid !== profile.uid));
         setFollowingRelations(followingList);
         setFollowerRelations(followerList);
-        const liked = await fetchUserLikedPostIds(
-          list.map((p) => p.id),
-          profile.uid,
+        const allIds = Array.from(
+          new Set([...list.map((p) => p.id), ...publicList.map((p) => p.id)]),
         );
+        const liked = await fetchUserLikedPostIds(allIds, profile.uid);
         if (active) setLikedIds(liked);
       } catch (err) {
         if (active) {
@@ -237,10 +237,14 @@ export function ProfileView({
     () => myStories.filter((s) => s.visibility === 'private'),
     [myStories],
   );
-  const likedPosts = useMemo(
-    () => posts.filter((p) => likedIds.has(p.id)),
-    [posts, likedIds],
-  );
+  const likedPosts = useMemo(() => {
+    const merged = new Map<string, PostItem>();
+    for (const p of posts) merged.set(p.id, p);
+    for (const p of publicPosts) merged.set(p.id, p);
+    return Array.from(merged.values())
+      .filter((p) => likedIds.has(p.id))
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+  }, [posts, publicPosts, likedIds]);
   const sortedPosts = useMemo(() => {
     const copy = [...posts];
     if (postSort === 'oldest') {
@@ -299,6 +303,13 @@ export function ProfileView({
       return copy;
     });
     setPosts((prev) =>
+      prev.map((item) =>
+        item.id === post.id
+          ? { ...item, likesCount: Math.max(0, item.likesCount + (nextLiked ? 1 : -1)) }
+          : item,
+      ),
+    );
+    setPublicPosts((prev) =>
       prev.map((item) =>
         item.id === post.id
           ? { ...item, likesCount: Math.max(0, item.likesCount + (nextLiked ? 1 : -1)) }

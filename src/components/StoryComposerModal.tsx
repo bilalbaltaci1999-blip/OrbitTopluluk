@@ -22,7 +22,7 @@ import { mapFirestoreError } from '../lib/firestoreErrors';
 import { compressStoryImageFile } from '../lib/imageUpload';
 import { validatePhotoUrl } from '../lib/validation';
 import { parseStoryAudioURL, validateStoryAudioInput } from '../lib/storyAudio';
-import { getStoryThemeClass, STORY_THEMES } from '../lib/storyThemes';
+import { getStoryThemeClass, loadStoryDrafts, STORY_THEMES } from '../lib/storyThemes';
 import type { PublicProfile, StoryDraft, StoryItem, StoryTheme } from '../types';
 
 type PickerView = 'picker' | 'text' | 'drafts' | 'archive';
@@ -49,17 +49,6 @@ function getDraftsKey(uid: string): string {
   return `orbit_story_drafts_${uid}`;
 }
 
-function loadDrafts(uid: string): StoryDraft[] {
-  try {
-    const raw = localStorage.getItem(getDraftsKey(uid));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as StoryDraft[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 function persistDrafts(uid: string, drafts: StoryDraft[]): void {
   try {
     localStorage.setItem(getDraftsKey(uid), JSON.stringify(drafts.slice(0, 20)));
@@ -81,7 +70,7 @@ export function StoryComposerModal({
   const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
   const [mediaItems, setMediaItems] = useState<LocalMediaItem[]>([]);
 
-  const [drafts, setDrafts] = useState<StoryDraft[]>(() => loadDrafts(profile.uid));
+  const [drafts, setDrafts] = useState<StoryDraft[]>(() => loadStoryDrafts(profile.uid));
   const [text, setText] = useState('');
   const [theme, setTheme] = useState<StoryTheme>('indigo');
   const [imageURL, setImageURL] = useState('');
@@ -524,6 +513,7 @@ export function StoryComposerModal({
                       <img
                         src={item.url}
                         alt={item.name}
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
                     )}

@@ -72,6 +72,44 @@ export function validateEmail(email: string): string | null {
   return null;
 }
 
+export function isSafeExternalHttpsUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > LIMITS.PHOTO_URL_MAX) return false;
+  if (/\s|[\u0000-\u001F\u007F]/.test(trimmed)) return false;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password || parsed.port) return false;
+
+  const host = parsed.hostname.toLowerCase();
+  if (!host || !host.includes('.')) return false;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return false;
+  }
+  if (host.includes(':') || host.startsWith('[') || host.endsWith(']')) {
+    return false;
+  }
+  // Reject raw IPv4 literals (loopback, link-local metadata, private LAN ranges)
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+    return false;
+  }
+  const labels = host.split('.');
+  const tld = labels[labels.length - 1] ?? '';
+  if (!/^[a-z][a-z0-9-]*$/.test(tld)) return false;
+  return true;
+}
+
 export function validatePhotoUrl(url: string, maxDataLength: number = LIMITS.IMAGE_DATA_MAX): string | null {
   const trimmed = url.trim();
   if (!trimmed) return null;
@@ -84,7 +122,7 @@ export function validatePhotoUrl(url: string, maxDataLength: number = LIMITS.IMA
   if (trimmed.length > LIMITS.PHOTO_URL_MAX) {
     return `Görsel bağlantısı en fazla ${LIMITS.PHOTO_URL_MAX} karakter olabilir.`;
   }
-  if (!PATTERNS.HTTPS_URL.test(trimmed)) {
+  if (!isSafeExternalHttpsUrl(trimmed)) {
     return 'Lütfen geçerli bir fotoğraf seçin.';
   }
   return null;

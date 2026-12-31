@@ -57,6 +57,7 @@ export default function App() {
         setProfileError(null);
         setPosts([]);
         setLikedIds(new Set());
+        setChatOpen(false);
         setActiveView('feed');
       }
     });
