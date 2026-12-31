@@ -18,6 +18,12 @@ import {
 } from 'lucide-react';
 import { loadAllChatPrefs } from '../lib/chatPrefs';
 import {
+  getNextExpiryDelayMs,
+  getStoryExpiresAtMs,
+  isStoryExpired,
+} from '../lib/expiration';
+import {
+  cleanupExpiredStories,
   createGroupChat,
   fetchCloseFriendsStories,
   fetchFriendsStories,
@@ -180,6 +186,32 @@ export function ActivityView({
   useEffect(() => {
     void loadAll(false);
   }, [loadAll]);
+
+  // Remove stories from inbox strip and delete own expired ones right at 24 hours
+  useEffect(() => {
+    if (stories.length === 0) return;
+    const delay = getNextExpiryDelayMs(stories.map((s) => getStoryExpiresAtMs(s)));
+    if (delay === null) return;
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      const active: StoryItem[] = [];
+      const expiredMine: StoryItem[] = [];
+      for (const story of stories) {
+        if (isStoryExpired(story, now)) {
+          if (story.authorId === profile.uid) expiredMine.push(story);
+        } else {
+          active.push(story);
+        }
+      }
+      if (active.length !== stories.length) {
+        setStories(active);
+      }
+      if (expiredMine.length > 0) {
+        void cleanupExpiredStories(expiredMine, profile.uid);
+      }
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [stories, profile.uid]);
 
   useEffect(() => {
     onChatOpenChange?.(Boolean(selectedChat || creatingGroup));

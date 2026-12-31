@@ -434,6 +434,11 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp when published."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Expiration timestamp 24 hours after publication for auto-deletion and Firestore TTL."
         }
       },
       "required": ["id", "authorId", "authorName", "authorUsername", "authorPhotoURL", "text", "theme", "imageURL", "visibility", "createdAt"]

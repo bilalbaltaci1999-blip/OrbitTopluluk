@@ -149,7 +149,7 @@ service cloud.firestore {
 
     function isValidStory(data, storyId) {
       return data.keys().hasAll(['id', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL', 'text', 'theme', 'imageURL', 'visibility', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL', 'text', 'theme', 'imageURL', 'audioURL', 'audioTitle', 'visibility', 'allowedViewerIds', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL', 'text', 'theme', 'imageURL', 'audioURL', 'audioTitle', 'visibility', 'allowedViewerIds', 'createdAt', 'expiresAt']) &&
         isValidId(data.id) && data.id == storyId &&
         isValidId(data.authorId) &&
         data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 60 &&
@@ -163,7 +163,8 @@ service cloud.firestore {
         (!('allowedViewerIds' in data) || (data.allowedViewerIds is list && data.allowedViewerIds.size() <= 50)) &&
         (data.text.size() >= 1 || data.imageURL != '') &&
         data.visibility in ['public', 'friends', 'close_friends', 'private'] &&
-        data.createdAt is timestamp;
+        data.createdAt is timestamp &&
+        (!('expiresAt' in data) || data.expiresAt is timestamp);
     }
 
     function isValidHighlight(data, highlightId) {
@@ -444,6 +445,10 @@ service cloud.firestore {
         isValidStory(incoming(), storyId) &&
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time &&
+        (!('expiresAt' in incoming()) || (
+          incoming().expiresAt > request.time + duration.value(23, 'h') &&
+          incoming().expiresAt <= request.time + duration.value(25, 'h')
+        )) &&
         exists(/databases/$(database)/documents/profiles/$(request.auth.uid));
       allow update: if isVerified() &&
         isValidId(storyId) &&

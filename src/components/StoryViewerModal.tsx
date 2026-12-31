@@ -28,6 +28,7 @@ import {
   deleteStory,
   updateStory,
 } from '../services/socialService';
+import { formatRemainingTime, getStoryExpiresAtMs } from '../lib/expiration';
 import { mapFirestoreError } from '../lib/firestoreErrors';
 import { getStoryThemeClass } from '../lib/storyThemes';
 import { parseStoryAudioURL, validateStoryAudioInput } from '../lib/storyAudio';
@@ -592,6 +593,9 @@ export function StoryViewerModal({
                   </>
                 )}
               </button>
+              <span className="text-[11px] text-white/65 leading-none">
+                · {formatRemainingTime(getStoryExpiresAtMs(active))}
+              </span>
               {hasSong && parsedAudio && (
                 <button
                   type="button"

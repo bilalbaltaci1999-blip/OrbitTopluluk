@@ -90,6 +90,7 @@ export interface StoryItem {
   visibility: StoryVisibility;
   allowedViewerIds?: string[];
   createdAt: Timestamp | null;
+  expiresAt?: Timestamp | null;
 }
 
 export interface StoryHighlight {

@@ -32,10 +32,21 @@ import type {
   StoryHighlight,
   StoryItem,
 } from '../types';
+import {
+  clearExpiringProfileNote,
+  formatRemainingTime,
+  getNextExpiryDelayMs,
+  getStoryExpiresAtMs,
+  isStoryExpired,
+  loadExpiringProfileNote,
+  saveExpiringProfileNote,
+  type ExpiringNote,
+} from '../lib/expiration';
 import { mapFirestoreError } from '../lib/firestoreErrors';
 import { getProfileBannerPreset } from '../lib/profileBanners';
 import { getStoryThemeClass } from '../lib/storyThemes';
 import {
+  cleanupExpiredStories,
   deletePost,
   deleteStoryHighlight,
   fetchFollowerRelations,
@@ -66,26 +77,6 @@ interface ProfileViewProps {
   onProfileUpdated: (next: PublicProfile) => void;
   onPostsCountDelta: (delta: number) => void;
   onSignOut: () => void;
-}
-
-function getProfileNoteKey(uid: string): string {
-  return `orbit_profile_note_${uid}`;
-}
-
-function loadProfileNote(uid: string): string {
-  try {
-    return localStorage.getItem(getProfileNoteKey(uid)) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function saveProfileNote(uid: string, note: string): void {
-  try {
-    localStorage.setItem(getProfileNoteKey(uid), note.trim().slice(0, 40));
-  } catch {
-    // Ignore storage quota errors
-  }
 }
 
 function loadStoryDrafts(uid: string): StoryDraft[] {
@@ -119,7 +110,9 @@ export function ProfileView({
   const [qrOpen, setQrOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
-  const [profileNote, setProfileNote] = useState(() => loadProfileNote(profile.uid));
+  const [profileNote, setProfileNote] = useState<ExpiringNote | null>(() =>
+    loadExpiringProfileNote(profile.uid),
+  );
   const [noteDraft, setNoteDraft] = useState('');
   const [selectedPost, setSelectedPost] = useState<PostItem | null>(null);
   const [connectionsTab, setConnectionsTab] = useState<ConnectionsTab | null>(null);
@@ -145,9 +138,47 @@ export function ProfileView({
   const [storyViewerList, setStoryViewerList] = useState<StoryItem[]>([]);
 
   useEffect(() => {
-    setProfileNote(loadProfileNote(profile.uid));
+    setProfileNote(loadExpiringProfileNote(profile.uid));
     setDrafts(loadStoryDrafts(profile.uid));
   }, [profile.uid]);
+
+  // Automatically clear and remove status note once its 24-hour window ends
+  useEffect(() => {
+    if (!profileNote) return;
+    const delay = profileNote.expiresAt - Date.now();
+    if (delay <= 0) {
+      clearExpiringProfileNote(profile.uid);
+      setProfileNote(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      clearExpiringProfileNote(profile.uid);
+      setProfileNote(null);
+    }, Math.min(delay + 250, 24 * 60 * 60 * 1000));
+    return () => window.clearTimeout(timer);
+  }, [profileNote, profile.uid]);
+
+  // Automatically hide and delete own stories from Firestore as soon as they reach 24 hours
+  useEffect(() => {
+    if (myStories.length === 0) return;
+    const delay = getNextExpiryDelayMs(myStories.map((s) => getStoryExpiresAtMs(s)));
+    if (delay === null) return;
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      const active: StoryItem[] = [];
+      const expired: StoryItem[] = [];
+      for (const story of myStories) {
+        if (isStoryExpired(story, now)) expired.push(story);
+        else active.push(story);
+      }
+      if (expired.length > 0) {
+        setMyStories(active);
+        setStoryViewerList((prev) => prev.filter((s) => !isStoryExpired(s, now)));
+        void cleanupExpiredStories(expired, profile.uid);
+      }
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [myStories, profile.uid]);
 
   useEffect(() => {
     if (!toast) return;
@@ -304,9 +335,8 @@ export function ProfileView({
 
   const handleSaveNote = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const trimmed = noteDraft.trim().slice(0, 40);
-    setProfileNote(trimmed);
-    saveProfileNote(profile.uid, trimmed);
+    const saved = saveExpiringProfileNote(profile.uid, noteDraft);
+    setProfileNote(saved);
     setNoteOpen(false);
   };
 
@@ -434,13 +464,17 @@ export function ProfileView({
         <button
           type="button"
           onClick={() => {
-            setNoteDraft(profileNote);
+            setNoteDraft(profileNote?.text ?? '');
             setNoteOpen(true);
           }}
           className="relative mb-[-8px] z-20 max-w-[160px] px-3.5 py-1.5 rounded-2xl bg-white shadow-[0_2px_12px_rgba(18,16,26,0.10)] border border-[#F2F2F6] text-[12px] font-medium text-[#6B6880] leading-tight truncate cursor-pointer hover:bg-[#FAFAFC] transition-colors"
-          title="Durum notunu düzenle"
+          title={
+            profileNote
+              ? `Durum notunu düzenle (${formatRemainingTime(profileNote.expiresAt)})`
+              : 'Durum notu ekle (24 saat sonra otomatik silinir)'
+          }
         >
-          {profileNote || 'Not ekle...'}
+          {profileNote?.text || 'Not ekle...'}
           <span
             aria-hidden="true"
             className="w-2.5 h-2.5 rounded-full bg-white shadow-xs absolute -bottom-1 left-1/2 -translate-x-1/2"
@@ -758,7 +792,12 @@ export function ProfileView({
                     />
                   )}
                   <div className="absolute inset-0 bg-black/25" />
-                  <Lock className="relative z-10 w-3.5 h-3.5 text-white/90" />
+                  <div className="relative z-10 flex items-center justify-between gap-1">
+                    <Lock className="w-3.5 h-3.5 text-white/90 shrink-0" />
+                    <span className="text-[10px] font-medium text-white/90 bg-black/40 px-1.5 py-0.5 rounded-full truncate">
+                      {formatRemainingTime(getStoryExpiresAtMs(story))}
+                    </span>
+                  </div>
                   <p className="relative z-10 text-[11px] font-semibold text-white line-clamp-3 leading-snug">
                     {story.text}
                   </p>
@@ -778,7 +817,7 @@ export function ProfileView({
                   key={story.id}
                   type="button"
                   onClick={() => openStoriesViewer(myStories)}
-                  className={`relative aspect-[3/4] overflow-hidden p-2.5 flex flex-col justify-end text-left cursor-pointer ${getStoryThemeClass(
+                  className={`relative aspect-[3/4] overflow-hidden p-2.5 flex flex-col justify-between text-left cursor-pointer ${getStoryThemeClass(
                     story.theme,
                   )}`}
                 >
@@ -791,6 +830,9 @@ export function ProfileView({
                     />
                   )}
                   <div className="absolute inset-0 bg-black/25" />
+                  <span className="relative z-10 self-start text-[10px] font-medium text-white/90 bg-black/40 px-1.5 py-0.5 rounded-full">
+                    {formatRemainingTime(getStoryExpiresAtMs(story))}
+                  </span>
                   <p className="relative z-10 text-[11px] font-semibold text-white line-clamp-3 leading-snug">
                     {story.text}
                   </p>
@@ -926,13 +968,17 @@ export function ProfileView({
               autoFocus
               className="w-full h-11 px-3.5 text-sm bg-[#F5F5F9] border border-[#E6E6EE] focus:border-[#34237A] focus:bg-white rounded-xl outline-none"
             />
+            <p className="mt-2 text-[11px] text-[#7B7891] leading-snug">
+              Notlar 24 saat boyunca görünür, ardından otomatik olarak silinir.
+              {profileNote ? ` (${formatRemainingTime(profileNote.expiresAt)})` : ''}
+            </p>
             <div className="mt-4 flex items-center gap-2">
               {profileNote && (
                 <button
                   type="button"
                   onClick={() => {
-                    setProfileNote('');
-                    saveProfileNote(profile.uid, '');
+                    clearExpiringProfileNote(profile.uid);
+                    setProfileNote(null);
                     setNoteOpen(false);
                   }}
                   className="h-11 px-4 rounded-full bg-[#F1F1F3] text-sm font-medium text-[#1E1B2E] cursor-pointer"

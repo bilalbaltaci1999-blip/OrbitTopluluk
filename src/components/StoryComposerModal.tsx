@@ -17,6 +17,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { createStory, deleteStory } from '../services/socialService';
+import { formatRemainingTime, getStoryExpiresAtMs } from '../lib/expiration';
 import { mapFirestoreError } from '../lib/firestoreErrors';
 import { compressStoryImageFile } from '../lib/imageUpload';
 import { validatePhotoUrl } from '../lib/validation';
@@ -774,6 +775,9 @@ export function StoryComposerModal({
                 Hikâyede paylaş
               </button>
             </div>
+            <p className="text-center text-[11px] text-white/45 pt-1">
+              Hikâyeler 24 saat boyunca görünür, ardından hesabınızdan otomatik olarak silinir.
+            </p>
           </div>
         </div>
       )}
@@ -858,7 +862,7 @@ export function StoryComposerModal({
               <Calendar className="w-10 h-10 text-white/30 mx-auto mb-3" />
               <p className="text-sm font-semibold text-white/90">Arşiv boş</p>
               <p className="text-xs text-white/50 mt-1 mb-5">
-                Paylaştığınız hikâyeler burada saklanır ve istediğiniz zaman silebilirsiniz.
+                Paylaştığınız hikâyeler 24 saat boyunca burada görünür ve süre dolunca otomatik olarak silinir.
               </p>
               <button
                 type="button"
@@ -887,13 +891,8 @@ export function StoryComposerModal({
                   )}
                   <div className="absolute inset-0 bg-black/25" />
                   <div className="relative z-10 flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-white/85 font-medium bg-black/35 px-2 py-0.5 rounded-full">
-                      {story.createdAt?.toDate
-                        ? story.createdAt.toDate().toLocaleDateString('tr-TR', {
-                            day: 'numeric',
-                            month: 'short',
-                          })
-                        : 'Yeni'}
+                    <span className="text-[10px] text-white/90 font-medium bg-black/40 px-2 py-0.5 rounded-full">
+                      {formatRemainingTime(getStoryExpiresAtMs(story))}
                     </span>
                     <button
                       type="button"

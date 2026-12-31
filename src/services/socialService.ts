@@ -11,6 +11,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -32,6 +33,7 @@ import type {
   StoryVisibility,
 } from '../types';
 import { getIdentityChangeCooldown, LIMITS } from '../lib/validation';
+import { EXPIRY_DURATION_MS, isStoryExpired } from '../lib/expiration';
 import { isPresetBanner } from '../lib/profileBanners';
 
 function isTransientOfflineError(error: unknown): boolean {
@@ -617,13 +619,26 @@ export async function sendChatMessage(params: {
   }
 }
 
+export async function cleanupExpiredStories(
+  expiredStories: StoryItem[],
+  ownerUid: string,
+): Promise<void> {
+  const mine = expiredStories.filter((s) => s.authorId === ownerUid && s.id);
+  if (mine.length === 0) return;
+  await Promise.allSettled(
+    mine.map((story) => deleteDoc(doc(db, 'stories', story.id))),
+  );
+}
+
 export async function fetchPublicStories(): Promise<StoryItem[]> {
   const path = 'stories';
   try {
     const q = query(collection(db, path), where('visibility', '==', 'public'), limit(60));
     const snap = await getDocs(q);
+    const now = Date.now();
     return snap.docs
       .map((d) => d.data() as StoryItem)
+      .filter((story) => !isStoryExpired(story, now))
       .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
@@ -635,8 +650,10 @@ export async function fetchFriendsStories(): Promise<StoryItem[]> {
   try {
     const q = query(collection(db, path), where('visibility', '==', 'friends'), limit(60));
     const snap = await getDocs(q);
+    const now = Date.now();
     return snap.docs
       .map((d) => d.data() as StoryItem)
+      .filter((story) => !isStoryExpired(story, now))
       .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
@@ -653,8 +670,10 @@ export async function fetchCloseFriendsStories(uid: string): Promise<StoryItem[]
       limit(60),
     );
     const snap = await getDocs(q);
+    const now = Date.now();
     return snap.docs
       .map((d) => d.data() as StoryItem)
+      .filter((story) => !isStoryExpired(story, now))
       .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
@@ -674,6 +693,7 @@ export async function createStory(params: {
   const safeImageURL = params.imageURL.trim().slice(0, LIMITS.IMAGE_DATA_MAX);
   const safeAudioURL = (params.audioURL ?? '').trim().slice(0, LIMITS.PHOTO_URL_MAX);
   const safeAudioTitle = (params.audioTitle ?? '').trim().slice(0, 80);
+  const expiresAt = Timestamp.fromMillis(Date.now() + EXPIRY_DURATION_MS);
 
   const batch = writeBatch(db);
   batch.set(storyRef, {
@@ -688,6 +708,7 @@ export async function createStory(params: {
     ...(safeAudioURL ? { audioURL: safeAudioURL, audioTitle: safeAudioTitle } : {}),
     visibility: 'public',
     createdAt: serverTimestamp(),
+    expiresAt,
   });
 
   try {
@@ -713,9 +734,20 @@ export async function fetchMyStories(uid: string): Promise<StoryItem[]> {
   try {
     const q = query(collection(db, path), where('authorId', '==', uid), limit(60));
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => d.data() as StoryItem)
-      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+    const now = Date.now();
+    const all = snap.docs.map((d) => d.data() as StoryItem);
+    const active: StoryItem[] = [];
+    const expired: StoryItem[] = [];
+    for (const story of all) {
+      if (isStoryExpired(story, now)) expired.push(story);
+      else active.push(story);
+    }
+    if (expired.length > 0) {
+      void cleanupExpiredStories(expired, uid);
+    }
+    return active.sort(
+      (a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
