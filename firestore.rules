@@ -632,6 +632,14 @@ service cloud.firestore {
         incoming().authorUsername == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username &&
         incoming().authorName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.displayName &&
         incoming().authorPhotoURL == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.photoURL;
+      // Takip bittiğinde izleyici, "arkadaşlar" hikâyesinin izin listesinden yalnızca kendini çıkarabilir.
+      allow update: if isVerified() &&
+        isValidId(storyId) &&
+        existing().visibility == 'friends' &&
+        'allowedViewerIds' in existing() &&
+        request.auth.uid in existing().allowedViewerIds &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['allowedViewerIds']) &&
+        incoming().allowedViewerIds == existing().allowedViewerIds.removeAll([request.auth.uid]);
       allow update: if isVerified() &&
         isValidId(storyId) &&
         isValidStory(incoming(), storyId) &&

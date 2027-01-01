@@ -953,6 +953,23 @@ async function revokeFriendStoryAccess(authorId: string, viewerId: string): Prom
   }
 }
 
+// İzleyicinin kendisini karşı tarafın "arkadaşlar" hikâyelerinden çıkarır.
+async function leaveFriendStories(viewerId: string, authorId: string): Promise<void> {
+  try {
+    const snap = await getStoryDocs(
+      where('visibility', '==', 'friends'),
+      where('allowedViewerIds', 'array-contains', viewerId),
+    );
+    await Promise.allSettled(
+      snap.docs
+        .filter((d) => (d.data() as StoryItem).authorId === authorId)
+        .map((d) => updateDoc(d.ref, { allowedViewerIds: arrayRemove(viewerId) })),
+    );
+  } catch {
+    // Takip işlemi tamamlandı; temizlik başarısız olsa da akış bozulmasın.
+  }
+}
+
 export async function followMember(
   followerId: string,
   followingId: string,
@@ -984,6 +1001,7 @@ export async function unfollowMember(
     handleFirestoreError(error, OperationType.DELETE, path);
   }
   await revokeFriendStoryAccess(followerId, followingId);
+  await leaveFriendStories(followerId, followingId);
 }
 
 export async function removeFollower(
@@ -999,6 +1017,7 @@ export async function removeFollower(
     handleFirestoreError(error, OperationType.DELETE, path);
   }
   await revokeFriendStoryAccess(currentUid, followerUid);
+  await leaveFriendStories(currentUid, followerUid);
 }
 
 export async function getOrCreateDirectChat(

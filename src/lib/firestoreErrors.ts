@@ -41,7 +41,7 @@ export function mapFirestoreError(
     if (options?.isMediaWrite) {
       return 'Fotoğraf sunucu güvenlik kurallarına takıldı. Güncel firestore.rules dosyasının Firebase Konsolu’nda yayınlanması gerekiyor.';
     }
-    return 'Profil güncelleme izni reddedildi. E-posta doğrulamanızı ve güncel Firestore kurallarını kontrol edin.';
+    return 'Bu işlem için izin verilmedi. E-posta doğrulamanızı kontrol edip tekrar deneyin.';
   }
 
   if (combined.includes('unauthenticated')) {
