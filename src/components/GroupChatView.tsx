@@ -14,6 +14,8 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Keyboard,
+  Languages,
+  Reply,
   Loader2,
   Mic,
   MicOff,
@@ -62,6 +64,7 @@ import {
 import { compressChatImageFile, recompressChatDataImageUrl } from '../lib/imageUpload';
 import { mapFirestoreError } from '../lib/firestoreErrors';
 import { validatePhotoUrl } from '../lib/validation';
+import { buildReplyText, parseReply } from '../lib/chatReply';
 import type { ChatMessage, GroupChat, PostItem, PublicProfile, StoryItem } from '../types';
 import { Avatar } from './Avatar';
 import { UserProfileView } from './UserProfileView';
@@ -215,6 +218,53 @@ export function GroupChatView({
       setHiddenIds(new Set());
     }
   }, [hiddenKey]);
+
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const styleKey = `orbit_msg_style_${profile.uid}_${chat.id}`;
+  const [msgStyles, setMsgStyles] = useState<Record<string, ChatPrefs['bubble']>>({});
+
+  useEffect(() => {
+    setReplyTo(null);
+    try {
+      setMsgStyles(JSON.parse(localStorage.getItem(styleKey) ?? '{}'));
+    } catch {
+      setMsgStyles({});
+    }
+  }, [styleKey]);
+
+  const handleStyleMessage = (msg: ChatMessage, bubble: ChatPrefs['bubble']) => {
+    const next = { ...msgStyles, [msg.id]: bubble };
+    setMsgStyles(next);
+    try {
+      localStorage.setItem(styleKey, JSON.stringify(next));
+    } catch {
+      // Depolama kapalıysa yalnızca bu oturumda kalır.
+    }
+    setMenuMessage(null);
+  };
+
+  const describeMessage = (raw: string) => {
+    const { body } = parseReply(raw);
+    const img = parseImageMessage(body);
+    return img ? img.caption || 'Fotoğraf' : body;
+  };
+
+  const translatableText = (raw: string) => {
+    const { body } = parseReply(raw);
+    const img = parseImageMessage(body);
+    if (img) return img.caption;
+    return body.replace(SHARED_POST_PREFIX, '').replace(SHARED_STORY_PREFIX, '');
+  };
+
+  const handleTranslate = (msg: ChatMessage) => {
+    const query = encodeURIComponent(translatableText(msg.text));
+    window.open(
+      `https://translate.google.com/?sl=auto&tl=tr&op=translate&text=${query}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
+    setMenuMessage(null);
+  };
 
   const cancelPress = () => {
     if (pressTimerRef.current !== null) window.clearTimeout(pressTimerRef.current);
@@ -433,7 +483,14 @@ export function GroupChatView({
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    await sendDirectText(text);
+    if (!replyTo || !text.trim()) {
+      await sendDirectText(text);
+      return;
+    }
+    const sent = await sendDirectText(
+      buildReplyText(replyTo.senderName, describeMessage(replyTo.text), text.slice(0, 1000)),
+    );
+    if (sent) setReplyTo(null);
   };
 
   const handleStartCall = () => {
@@ -1680,11 +1737,33 @@ export function GroupChatView({
             const curMs = msg.createdAt?.toMillis?.() ?? 0;
             const prevMs = prev?.createdAt?.toMillis?.() ?? 0;
             const showDate = !prev || (curMs > 0 && curMs - prevMs > 30 * 60 * 1000);
+            const { reply, body } = parseReply(msg.text);
+            const view = { ...msg, text: body };
+            const ownTheme = msgStyles[msg.id] ? getBubbleTheme(msgStyles[msg.id]) : null;
+            const bubbleColor =
+              ownTheme?.bubbleClass ??
+              (isMine
+                ? bubbleTheme.bubbleClass
+                : wallpaper.isDark
+                  ? 'bg-[#262334] text-white'
+                  : 'bg-[#F1F1F3] text-[#1E1B2E]');
+            const isColored = isMine || Boolean(ownTheme);
+            // Balonun kuyruğu, balonun rengini devralır
+            const tail = (
+              <span
+                aria-hidden="true"
+                className={`absolute bottom-0 w-2.5 h-3.5 bg-inherit ${
+                  isMine
+                    ? '-right-1.5 [clip-path:polygon(0_0,0_100%,100%_100%)]'
+                    : '-left-1.5 [clip-path:polygon(100%_0,0_100%,100%_100%)]'
+                }`}
+              />
+            );
             const isCancelledCall = msg.text === CANCELLED_CALL_TEXT;
-            const isSharedPost = msg.text.startsWith(SHARED_POST_PREFIX);
-            const isSharedStory = msg.text.startsWith(SHARED_STORY_PREFIX);
+            const isSharedPost = body.startsWith(SHARED_POST_PREFIX);
+            const isSharedStory = body.startsWith(SHARED_STORY_PREFIX);
             const isSharedCard = isSharedPost || isSharedStory;
-            const imageData = parseImageMessage(msg.text);
+            const imageData = parseImageMessage(body);
 
             return (
               <div key={msg.id}>
@@ -1755,7 +1834,7 @@ export function GroupChatView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setForwardingMessage(msg)}
+                        onClick={() => setForwardingMessage(view)}
                         aria-label="İlet veya paylaş"
                         title="İlet / Paylaş"
                         className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
@@ -1774,20 +1853,17 @@ export function GroupChatView({
                       }`}
                     >
                       <div
-                        className={`rounded-2xl px-3.5 py-2.5 min-w-0 ${
-                          isMine
-                            ? `${bubbleTheme.bubbleClass} rounded-br-md`
-                            : wallpaper.isDark
-                              ? 'bg-[#262334] text-white rounded-bl-md'
-                              : 'bg-[#F1F1F3] text-[#1E1B2E] rounded-bl-md'
+                        className={`relative shadow-sm rounded-2xl px-3.5 py-2.5 min-w-0 ${bubbleColor} ${
+                          isMine ? 'rounded-br-none' : 'rounded-bl-none'
                         }`}
                       >
+                        {tail}
                         <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide opacity-80 mb-1">
                           <Play className="w-3 h-3 fill-current" />
                           {isSharedStory ? 'Paylaşılan hikâye' : 'Paylaşılan gönderi'}
                         </div>
                         <p className="text-[13.5px] leading-snug whitespace-pre-wrap break-words">
-                          {msg.text.slice(
+                          {body.slice(
                             isSharedStory
                               ? SHARED_STORY_PREFIX.length
                               : SHARED_POST_PREFIX.length,
@@ -1795,7 +1871,7 @@ export function GroupChatView({
                         </p>
                         <p
                           className={`text-[10px] mt-1 tabular-nums text-right ${
-                            isMine ? 'text-white/70' : 'text-[#8A889E]'
+                            isColored ? 'text-white/70' : 'text-[#8A889E]'
                           }`}
                         >
                           {formatMessageTime(curMs)}
@@ -1803,7 +1879,7 @@ export function GroupChatView({
                       </div>
                       <button
                         type="button"
-                        onClick={() => setForwardingMessage(msg)}
+                        onClick={() => setForwardingMessage(view)}
                         aria-label="İlet veya paylaş"
                         title="İlet / Paylaş"
                         className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
@@ -1817,25 +1893,28 @@ export function GroupChatView({
                     </div>
                   ) : (
                     <div
-                      className={`max-w-[78%] rounded-2xl px-3.5 py-2 ${
-                        isMine
-                          ? `${bubbleTheme.bubbleClass} rounded-br-md`
-                          : wallpaper.isDark
-                            ? 'bg-[#262334] text-white rounded-bl-md'
-                            : 'bg-[#F1F1F3] text-[#1E1B2E] rounded-bl-md'
+                      className={`relative shadow-sm max-w-[78%] rounded-2xl px-3.5 py-2 ${bubbleColor} ${
+                        isMine ? 'rounded-br-none' : 'rounded-bl-none'
                       }`}
                     >
+                      {tail}
+                      {reply && (
+                        <div className="mb-1.5 border-l-2 border-current pl-2 opacity-75">
+                          <p className="text-[11px] font-semibold">{reply.name}</p>
+                          <p className="text-[12px] line-clamp-2 break-words">{reply.snippet}</p>
+                        </div>
+                      )}
                       {!isMine && chat.memberIds.length > 2 && (
                         <p className="text-[11px] font-semibold text-[#7C5CFF] mb-0.5">
                           {msg.senderName}
                         </p>
                       )}
                       <p className="text-[14px] leading-relaxed break-words whitespace-pre-wrap">
-                        {msg.text}
+                        {body}
                       </p>
                       <p
                         className={`text-[10px] mt-0.5 tabular-nums text-right ${
-                          isMine ? 'text-white/70' : 'text-[#8A889E]'
+                          isColored ? 'text-white/70' : 'text-[#8A889E]'
                         }`}
                       >
                         {formatMessageTime(curMs)}
@@ -1883,15 +1962,44 @@ export function GroupChatView({
         >
           <div
             role="menu"
-            className="w-full sm:max-w-[440px] bg-white text-[#1E1B2E] rounded-t-2xl px-3 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl"
+            className="w-full sm:max-w-[440px] max-h-[80vh] overflow-y-auto bg-white text-[#1E1B2E] rounded-t-2xl px-3 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
+            {menuMessage.text !== CANCELLED_CALL_TEXT &&
+              !parseImageMessage(parseReply(menuMessage.text).body) && (
+                <div className="px-3 pb-2 mb-1 border-b border-[#EFEFF5] flex items-center justify-between gap-2">
+                  <span className="text-xs text-[#6B6880]">Balon rengi</span>
+                  <div className="flex gap-2">
+                    {BUBBLE_THEMES.map((theme) => (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        aria-label={theme.label}
+                        onClick={() => handleStyleMessage(menuMessage, theme.id)}
+                        className={`w-7 h-7 rounded-full cursor-pointer ${theme.swatchClass}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             {[
               {
-                label: parseImageMessage(menuMessage.text) ? 'Bağlantıyı kopyala' : 'Kopyala',
+                label: 'Yanıtla',
+                Icon: Reply,
+                run: () => {
+                  setReplyTo(menuMessage);
+                  setMenuMessage(null);
+                  window.setTimeout(() => inputRef.current?.focus(), 0);
+                },
+              },
+              ...(translatableText(menuMessage.text)
+                ? [{ label: 'Türkçeye çevir', Icon: Languages, run: () => handleTranslate(menuMessage) }]
+                : []),
+              {
+                label: parseImageMessage(parseReply(menuMessage.text).body) ? 'Bağlantıyı kopyala' : 'Kopyala',
                 Icon: Copy,
                 run: () => {
-                  void handleCopyMessage(menuMessage);
+                  void handleCopyMessage({ ...menuMessage, text: parseReply(menuMessage.text).body });
                   setMenuMessage(null);
                 },
               },
@@ -1899,7 +2007,7 @@ export function GroupChatView({
                 label: 'İlet',
                 Icon: Forward,
                 run: () => {
-                  setForwardingMessage(menuMessage);
+                  setForwardingMessage({ ...menuMessage, text: parseReply(menuMessage.text).body });
                   setMenuMessage(null);
                 },
               },
@@ -2050,6 +2158,23 @@ export function GroupChatView({
       )}
 
       {/* Bottom Composer Bar (matching Screenshots 1, 2 & Attachment Tray) */}
+      {replyTo && (
+        <div className="px-4 py-2 border-t border-[#E6E6EE] bg-white flex items-center gap-3 shrink-0">
+          <div className="min-w-0 flex-1 border-l-2 border-[#1E1B2E] pl-2">
+            <p className="text-[11px] font-semibold text-[#1E1B2E]">{replyTo.senderName}</p>
+            <p className="text-xs text-[#6B6880] truncate">{describeMessage(replyTo.text)}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplyTo(null)}
+            aria-label="Yanıtı iptal et"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-[#1E1B2E] hover:bg-[#F5F5F9] cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="px-2.5 py-2 border-t border-[#F0F0F5] bg-white flex items-center gap-2 shrink-0"

@@ -40,6 +40,7 @@ import type {
 import { getIdentityChangeCooldown, LIMITS } from '../lib/validation';
 import { EXPIRY_DURATION_MS, isStoryExpired } from '../lib/expiration';
 import { isPresetBanner } from '../lib/profileBanners';
+import { parseReply } from '../lib/chatReply';
 
 function isTransientOfflineError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -612,8 +613,9 @@ export async function sendChatMessage(params: {
     trimmed = safeCaption ? `${header}\n${safeCaption}` : header;
     previewText = safeCaption ? `Fotoğraf: ${safeCaption}`.slice(0, 240) : '[IMG]';
   } else {
-    trimmed = rawTrimmed.slice(0, 1000);
-    previewText = trimmed.slice(0, 240);
+    // Yanıt başlığı için ek pay bırakılır
+    trimmed = rawTrimmed.slice(0, parseReply(rawTrimmed).reply ? 1200 : 1000);
+    previewText = parseReply(trimmed).body.slice(0, 240);
   }
   if (!trimmed) return;
 
