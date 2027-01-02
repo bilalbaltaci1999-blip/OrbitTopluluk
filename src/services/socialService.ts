@@ -645,6 +645,30 @@ export async function sendChatMessage(params: {
   }
 }
 
+export async function deleteChatMessage(params: {
+  chatId: string;
+  messageId: string;
+  uid: string;
+  isLast: boolean;
+}): Promise<void> {
+  const path = `chats/${params.chatId}/messages/${params.messageId}`;
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'chats', params.chatId, 'messages', params.messageId));
+  // Sohbet listesindeki önizlemede silinen metin kalmasın.
+  if (params.isLast) {
+    batch.update(doc(db, 'chats', params.chatId), {
+      lastMessageText: 'Mesaj silindi',
+      lastMessageSenderId: params.uid,
+      updatedAt: serverTimestamp(),
+    });
+  }
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function cleanupExpiredStories(
   expiredStories: StoryItem[],
   ownerUid: string,

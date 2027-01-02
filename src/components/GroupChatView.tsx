@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent } from 'react';
 import {
   AlertCircle,
   Ban,
@@ -32,6 +32,8 @@ import {
   Search,
   Send,
   Smile,
+  Trash2,
+  Undo2,
   User,
   Users,
   Volume2,
@@ -40,6 +42,7 @@ import {
 } from 'lucide-react';
 import {
   renameGroupChat,
+  deleteChatMessage,
   sendChatMessage,
   subscribeToChatMessages,
 } from '../services/socialService';
@@ -195,6 +198,93 @@ export function GroupChatView({
   const [forwardingMessage, setForwardingMessage] = useState<ChatMessage | null>(null);
   const [forwardingChatId, setForwardingChatId] = useState<string | null>(null);
 
+  // Mesaja basılı tutunca açılan menü
+  const [menuMessage, setMenuMessage] = useState<ChatMessage | null>(null);
+  const [deletingMessage, setDeletingMessage] = useState(false);
+  const hiddenKey = `orbit_hidden_msgs_${profile.uid}_${chat.id}`;
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const pressTimerRef = useRef<number | null>(null);
+  const pressStartRef = useRef({ x: 0, y: 0 });
+  const longPressedRef = useRef(false);
+
+  useEffect(() => {
+    setMenuMessage(null);
+    try {
+      setHiddenIds(new Set(JSON.parse(localStorage.getItem(hiddenKey) ?? '[]') as string[]));
+    } catch {
+      setHiddenIds(new Set());
+    }
+  }, [hiddenKey]);
+
+  const cancelPress = () => {
+    if (pressTimerRef.current !== null) window.clearTimeout(pressTimerRef.current);
+    pressTimerRef.current = null;
+  };
+
+  useEffect(() => cancelPress, []);
+
+  const longPressHandlers = (msg: ChatMessage) => ({
+    onPointerDown: (e: PointerEvent) => {
+      cancelPress();
+      longPressedRef.current = false;
+      if (e.button !== 0) return;
+      pressStartRef.current = { x: e.clientX, y: e.clientY };
+      pressTimerRef.current = window.setTimeout(() => {
+        longPressedRef.current = true;
+        setMenuMessage(msg);
+      }, 450);
+    },
+    onPointerMove: (e: PointerEvent) => {
+      const { x, y } = pressStartRef.current;
+      if (Math.hypot(e.clientX - x, e.clientY - y) > 10) cancelPress();
+    },
+    onPointerUp: cancelPress,
+    onPointerLeave: cancelPress,
+    onPointerCancel: cancelPress,
+    onContextMenu: (e: MouseEvent) => {
+      e.preventDefault();
+      cancelPress();
+      setMenuMessage(msg);
+    },
+    // Basılı tutma bittiğinde fotoğraf açma / arama gibi dokunma işlemleri tetiklenmesin
+    onClickCapture: (e: MouseEvent) => {
+      if (!longPressedRef.current) return;
+      longPressedRef.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+  });
+
+  const handleHideMessage = (msg: ChatMessage) => {
+    const next = new Set(hiddenIds).add(msg.id);
+    setHiddenIds(next);
+    try {
+      localStorage.setItem(hiddenKey, JSON.stringify(Array.from(next)));
+    } catch {
+      // Depolama kapalıysa yalnızca bu oturumda gizli kalır.
+    }
+    setMenuMessage(null);
+  };
+
+  const handleUnsendMessage = async (msg: ChatMessage) => {
+    if (deletingMessage) return;
+    setDeletingMessage(true);
+    try {
+      await deleteChatMessage({
+        chatId: chat.id,
+        messageId: msg.id,
+        uid: profile.uid,
+        isLast: messages[messages.length - 1]?.id === msg.id,
+      });
+      setToast('Mesaj herkesten silindi.');
+      setMenuMessage(null);
+    } catch {
+      setToast('Mesaj silinemedi. Lütfen tekrar deneyin.');
+    } finally {
+      setDeletingMessage(false);
+    }
+  };
+
   // Voice dictation state
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -247,13 +337,14 @@ export function GroupChatView({
       if (e.key !== 'Escape') return;
       if (profilePreviewUser) return;
       if (settingsSheet) setSettingsSheet(null);
+      else if (menuMessage) setMenuMessage(null);
       else if (forwardingMessage) setForwardingMessage(null);
       else if (previewImage) setPreviewImage(null);
       else if (drawer) setDrawer(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [profilePreviewUser, settingsSheet, forwardingMessage, previewImage, drawer]);
+  }, [profilePreviewUser, settingsSheet, menuMessage, forwardingMessage, previewImage, drawer]);
 
   useEffect(() => {
     setLoading(true);
@@ -306,13 +397,14 @@ export function GroupChatView({
 
   const visibleMessages = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
-    if (!q) return messages;
-    return messages.filter(
+    const shown = messages.filter((m) => !hiddenIds.has(m.id));
+    if (!q) return shown;
+    return shown.filter(
       (m) =>
         m.text.toLocaleLowerCase('tr-TR').includes(q) ||
         m.senderName.toLocaleLowerCase('tr-TR').includes(q),
     );
-  }, [messages, searchQuery]);
+  }, [messages, searchQuery, hiddenIds]);
 
   const sendDirectText = async (body: string): Promise<boolean> => {
     const trimmed = body.trim();
@@ -726,7 +818,7 @@ export function GroupChatView({
                 size="xl"
               />
             ) : (
-              <div className="w-24 h-24 rounded-full bg-[#EFECFB] text-[#34237A] flex items-center justify-center">
+              <div className="w-24 h-24 rounded-full bg-[#F1F1F3] text-[#1E1B2E] flex items-center justify-center">
                 <Users className="w-10 h-10" />
               </div>
             )}
@@ -822,7 +914,7 @@ export function GroupChatView({
                   className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#F1F1F3] text-[#1E1B2E] flex items-center justify-center shrink-0">
                       <Palette className="w-[18px] h-[18px]" />
                     </span>
                     <div className="min-w-0">
@@ -1034,7 +1126,7 @@ export function GroupChatView({
                   className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-red-50/70 transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#F1F1F3] text-[#1E1B2E] flex items-center justify-center shrink-0">
                       <Ban className="w-[18px] h-[18px]" />
                     </span>
                     <div className="min-w-0">
@@ -1088,7 +1180,7 @@ export function GroupChatView({
                     }}
                     className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-[#FAFAFC] cursor-pointer"
                   >
-                    <span className="w-9 h-9 rounded-xl bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#F1F1F3] text-[#1E1B2E] flex items-center justify-center shrink-0">
                       <Pencil className="w-[17px] h-[17px]" />
                     </span>
                     <div className="min-w-0 flex-1">
@@ -1129,7 +1221,7 @@ export function GroupChatView({
                     }}
                     className="w-full px-3.5 py-3 flex items-center gap-3 text-left hover:bg-red-50/70 cursor-pointer"
                   >
-                    <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#F1F1F3] text-[#1E1B2E] flex items-center justify-center shrink-0">
                       <Ban className="w-[17px] h-[17px]" />
                     </span>
                     <span className="text-[14.5px] font-semibold text-red-600">
@@ -1278,7 +1370,7 @@ export function GroupChatView({
                         {opt.label}
                       </span>
                       {prefs.alertSound === opt.id && (
-                        <Check className="w-4 h-4 text-[#FE2C55]" strokeWidth={2.5} />
+                        <Check className="w-4 h-4 text-[#1E1B2E]" strokeWidth={2.5} />
                       )}
                     </button>
                   ))}
@@ -1454,7 +1546,7 @@ export function GroupChatView({
           className="px-4 py-2 bg-[#1F1215] text-white text-xs font-semibold flex items-center justify-between cursor-pointer shrink-0"
         >
           <span className="inline-flex items-center gap-2">
-            <PhoneCall className="w-3.5 h-3.5 text-[#22C55E] animate-pulse" />
+            <PhoneCall className="w-3.5 h-3.5 text-current animate-pulse" />
             Sesli arama sürüyor · {chatName}
           </span>
           <span className="text-white/75 underline">Aramaya dön</span>
@@ -1485,7 +1577,7 @@ export function GroupChatView({
                 size="sm"
               />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-full bg-[#F1F1F3] text-[#1E1B2E] flex items-center justify-center shrink-0">
                 <Users className="w-4 h-4" />
               </div>
             )}
@@ -1554,7 +1646,7 @@ export function GroupChatView({
       <div className={`flex-1 min-h-0 overflow-y-auto px-3.5 py-4 space-y-2.5 ${wallpaper.bgClass}`}>
         {loading ? (
           <div className="h-full flex items-center justify-center text-[#6B6880] gap-2 text-sm">
-            <Loader2 className="w-4 h-4 animate-spin text-[#34237A]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#8A889E]" />
             <span>Mesajlar yükleniyor...</span>
           </div>
         ) : loadError ? (
@@ -1565,7 +1657,7 @@ export function GroupChatView({
           </div>
         ) : visibleMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-6">
-            <div className="w-12 h-12 rounded-full bg-[#EFECFB] text-[#34237A] flex items-center justify-center mb-3">
+            <div className="w-12 h-12 rounded-full bg-[#F1F1F3] text-[#1E1B2E] flex items-center justify-center mb-3">
               <Users className="w-5 h-5" />
             </div>
             <p
@@ -1603,7 +1695,8 @@ export function GroupChatView({
                 )}
 
                 <div
-                  className={`flex items-end gap-2 ${isMine ? 'justify-end' : 'justify-start'}`}
+                  {...longPressHandlers(msg)}
+                  className={`flex items-end gap-2 select-none [-webkit-touch-callout:none] ${isMine ? 'justify-end' : 'justify-start'}`}
                 >
                   {!isMine && (
                     <Avatar
@@ -1619,7 +1712,7 @@ export function GroupChatView({
                       onClick={handleStartCall}
                       className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 flex items-center gap-3 text-left cursor-pointer hover:opacity-95 transition-opacity ${bubbleTheme.bubbleClass}`}
                     >
-                      <span className="w-9 h-9 rounded-full bg-white text-[#7C5CFF] flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-full bg-white text-[#1E1B2E] flex items-center justify-center shrink-0">
                         <PhoneOff className="w-4 h-4" />
                       </span>
                       <div className="min-w-0">
@@ -1779,6 +1872,65 @@ export function GroupChatView({
           >
             Engeli kaldır
           </button>
+        </div>
+      )}
+
+      {/* Mesaj menüsü */}
+      {menuMessage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center"
+          onClick={() => setMenuMessage(null)}
+        >
+          <div
+            role="menu"
+            className="w-full sm:max-w-[440px] bg-white text-[#1E1B2E] rounded-t-2xl px-3 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {[
+              {
+                label: parseImageMessage(menuMessage.text) ? 'Bağlantıyı kopyala' : 'Kopyala',
+                Icon: Copy,
+                run: () => {
+                  void handleCopyMessage(menuMessage);
+                  setMenuMessage(null);
+                },
+              },
+              {
+                label: 'İlet',
+                Icon: Forward,
+                run: () => {
+                  setForwardingMessage(menuMessage);
+                  setMenuMessage(null);
+                },
+              },
+              {
+                label: 'Benden sil',
+                Icon: Trash2,
+                run: () => handleHideMessage(menuMessage),
+              },
+              ...(menuMessage.senderId === profile.uid
+                ? [
+                    {
+                      label: 'Herkesten sil',
+                      Icon: Undo2,
+                      run: () => void handleUnsendMessage(menuMessage),
+                    },
+                  ]
+                : []),
+            ].map(({ label, Icon, run }) => (
+              <button
+                key={label}
+                type="button"
+                role="menuitem"
+                disabled={deletingMessage}
+                onClick={run}
+                className="w-full px-3 py-3 rounded-xl flex items-center gap-3 text-sm font-medium hover:bg-[#F4F4F7] cursor-pointer disabled:opacity-50"
+              >
+                <Icon className="w-5 h-5" strokeWidth={1.8} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -2203,7 +2355,7 @@ export function GroupChatView({
               onClick={() => void handleCopyMessage(forwardingMessage)}
               className="w-full mb-3 px-3.5 py-2.5 rounded-xl bg-[#F4F4F7] hover:bg-[#EAEAEE] flex items-center gap-2.5 text-sm font-medium text-[#1E1B2E] cursor-pointer shrink-0"
             >
-              <Copy className="w-4 h-4 text-[#34237A]" />
+              <Copy className="w-4 h-4 text-[#1E1B2E]" />
               <span>
                 {parseImageMessage(forwardingMessage.text)
                   ? 'Bağlantıyı kopyala'
@@ -2223,7 +2375,7 @@ export function GroupChatView({
                     className="py-2.5 flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-[#EFECFB] text-[#34237A] flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-full bg-[#F1F1F3] text-[#1E1B2E] flex items-center justify-center shrink-0">
                         <Users className="w-4 h-4" />
                       </div>
                       <span className="text-sm font-medium text-[#1E1B2E] truncate">
