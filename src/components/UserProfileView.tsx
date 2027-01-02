@@ -60,6 +60,7 @@ import {
   unfollowMember,
 } from '../services/socialService';
 import { Avatar } from './Avatar';
+import { ProfileLinksList } from './ProfileLinks';
 import { GroupChatView } from './GroupChatView';
 import { PostCard } from './PostCard';
 import { ProfileQrModal } from './ProfileQrModal';
@@ -696,6 +697,7 @@ export function UserProfileView({
                 {activeUser.bio}
               </p>
             )}
+            <ProfileLinksList profile={activeUser} />
           </div>
 
           {/* Expandable Önerilen hesaplar Carousel (Screenshot 3) */}

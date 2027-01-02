@@ -64,6 +64,7 @@ import {
   updatePost,
 } from '../services/socialService';
 import { Avatar } from './Avatar';
+import { ProfileLinksList } from './ProfileLinks';
 import { ConnectionsView, type ConnectionsTab } from './ConnectionsView';
 import { EditProfileView, type EditableField } from './EditProfileView';
 import { FindPeopleView } from './FindPeopleView';
@@ -671,6 +672,7 @@ export function ProfileView({
             </button>
           )}
         </div>
+        <ProfileLinksList profile={profile} />
       </div>
       </div>
 

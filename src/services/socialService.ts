@@ -232,6 +232,18 @@ export async function updateUserProfile(params: {
   return {};
 }
 
+export async function updateProfileLink(
+  uid: string,
+  key: 'website' | 'instagram' | 'tiktok' | 'youtube' | 'x',
+  value: string,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'profiles', uid), { [key]: value, updatedAt: serverTimestamp() });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `profiles/${uid}`);
+  }
+}
+
 export async function changeUsername(params: {
   uid: string;
   currentUsername: string;

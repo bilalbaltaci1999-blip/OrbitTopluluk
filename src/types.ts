@@ -35,6 +35,11 @@ export interface PublicProfile {
   displayNameUpdatedAt?: Timestamp;
   usernameUpdatedAt?: Timestamp;
   profileViewsEnabled?: boolean;
+  website?: string;
+  instagram?: string;
+  tiktok?: string;
+  youtube?: string;
+  x?: string;
 }
 
 export interface PostItem {

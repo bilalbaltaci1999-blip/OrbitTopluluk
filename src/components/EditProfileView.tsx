@@ -35,6 +35,7 @@ import {
   updateUserProfile,
 } from '../services/socialService';
 import { Avatar } from './Avatar';
+import { ProfileLinksEditor } from './ProfileLinks';
 
 export type EditableField = null | 'name' | 'username' | 'bio' | 'photo' | 'banner';
 
@@ -946,6 +947,8 @@ export function EditProfileView({
               <ChevronRight className="w-4 h-4 text-[#A5A3B5] shrink-0 mt-1" />
             </button>
           </div>
+
+          <ProfileLinksEditor profile={profile} onProfileUpdated={onProfileUpdated} />
         </div>
       </div>
     </div>
