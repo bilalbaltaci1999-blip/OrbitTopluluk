@@ -47,6 +47,8 @@ import {
 import { getProfileBannerPreset } from '../lib/profileBanners';
 import { getStoryThemeClass } from '../lib/storyThemes';
 import {
+  fetchFollowerRelations,
+  fetchFollowingRelations,
   fetchPublicMembers,
   fetchUserHighlights,
   fetchUserLikedPostIds,
@@ -107,9 +109,9 @@ function formatCompactCount(num: number): string {
 export function UserProfileView({
   currentUser,
   targetUser,
-  members: initialMembers = [],
-  initialFollowing = [],
-  initialFollowers = [],
+  members: initialMembers,
+  initialFollowing,
+  initialFollowers,
   isFollowingOverride,
   onFollowStateChanged,
   onOpenFindPeople,
@@ -117,7 +119,7 @@ export function UserProfileView({
 }: UserProfileViewProps) {
   const isOwnProfile = currentUser.uid === targetUser.uid;
   const [activeUser, setActiveUser] = useState<PublicProfile>(targetUser);
-  const [members, setMembers] = useState<PublicProfile[]>(initialMembers);
+  const [members, setMembers] = useState<PublicProfile[]>(() => initialMembers ?? []);
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [highlights, setHighlights] = useState<StoryHighlight[]>([]);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
@@ -125,11 +127,10 @@ export function UserProfileView({
   const [error, setError] = useState<string | null>(null);
 
   const [followingIds, setFollowingIds] = useState<Set<string>>(
-    () => new Set(initialFollowing.map((r) => r.followingId)),
+    () => new Set((initialFollowing ?? []).map((r) => r.followingId)),
   );
-  const followerIds = useMemo(
-    () => new Set(initialFollowers.map((r) => r.followerId)),
-    [initialFollowers],
+  const [followerIds, setFollowerIds] = useState<Set<string>>(
+    () => new Set((initialFollowers ?? []).map((r) => r.followerId)),
   );
   const [followBusyUid, setFollowBusyUid] = useState<string | null>(null);
   const [startingChat, setStartingChat] = useState(false);
@@ -217,6 +218,47 @@ export function UserProfileView({
   }, [activeChat, qrOpen, selectedPost, shareSheetOpen, reportOpen, notifSheetOpen, sortMenuOpen, onClose]);
 
   useEffect(() => {
+    if (initialFollowing) {
+      setFollowingIds(new Set(initialFollowing.map((r) => r.followingId)));
+    }
+  }, [initialFollowing]);
+
+  useEffect(() => {
+    if (initialFollowers) {
+      setFollowerIds(new Set(initialFollowers.map((r) => r.followerId)));
+    }
+  }, [initialFollowers]);
+
+  useEffect(() => {
+    let active = true;
+    const needFollowing = !initialFollowing;
+    const needFollowers = !initialFollowers;
+    if (!needFollowing && !needFollowers) return;
+
+    const loadRelations = async () => {
+      const [followingList, followerList] = await Promise.all([
+        needFollowing
+          ? fetchFollowingRelations(currentUser.uid).catch(() => null)
+          : Promise.resolve(null),
+        needFollowers
+          ? fetchFollowerRelations(currentUser.uid).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (!active) return;
+      if (followingList) {
+        setFollowingIds(new Set(followingList.map((r) => r.followingId)));
+      }
+      if (followerList) {
+        setFollowerIds(new Set(followerList.map((r) => r.followerId)));
+      }
+    };
+    void loadRelations();
+    return () => {
+      active = false;
+    };
+  }, [currentUser.uid, initialFollowing, initialFollowers]);
+
+  useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
@@ -229,7 +271,7 @@ export function UserProfileView({
         const [postList, highlightList, memberList] = await Promise.all([
           fetchUserPosts(activeUser.uid),
           fetchUserHighlights(activeUser.uid).catch(() => [] as StoryHighlight[]),
-          initialMembers.length > 0
+          initialMembers && initialMembers.length > 0
             ? Promise.resolve(initialMembers)
             : fetchPublicMembers().catch(() => [] as PublicProfile[]),
         ]);
@@ -346,6 +388,20 @@ export function UserProfileView({
         setToast(`${target.displayName} takip ediliyor.`);
       }
     } catch (err) {
+      if (!currentlyFollowing) {
+        try {
+          const fresh = await fetchFollowingRelations(currentUser.uid);
+          const freshSet = new Set(fresh.map((r) => r.followingId));
+          setFollowingIds(freshSet);
+          if (freshSet.has(target.uid)) {
+            onFollowStateChanged?.(target.uid, true);
+            setToast(`${target.displayName} zaten takip ediliyor.`);
+            return;
+          }
+        } catch {
+          // Fall through to mapped error toast
+        }
+      }
       setToast(mapFirestoreError(err, 'Takip işlemi tamamlanamadı.'));
     } finally {
       setFollowBusyUid(null);
@@ -1276,7 +1332,7 @@ export function UserProfileView({
                   <a
                     href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="flex flex-col items-center gap-1.5 w-16 shrink-0 cursor-pointer"
                   >
                     <span className="w-12 h-12 rounded-full bg-[#25D366] text-white flex items-center justify-center">
@@ -1290,7 +1346,7 @@ export function UserProfileView({
                   <a
                     href={`https://t.me/share/url?url=${encodeURIComponent(profileUrl)}&text=${encodeURIComponent(shareText)}`}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="flex flex-col items-center gap-1.5 w-16 shrink-0 cursor-pointer"
                   >
                     <span className="w-12 h-12 rounded-full bg-[#229ED9] text-white flex items-center justify-center">

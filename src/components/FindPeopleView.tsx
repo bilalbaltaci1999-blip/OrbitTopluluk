@@ -3,7 +3,6 @@ import { Timestamp } from 'firebase/firestore';
 import {
   AlertCircle,
   ArrowLeft,
-  ChevronRight,
   Forward,
   Heart,
   Info,
@@ -146,20 +145,29 @@ export function FindPeopleView({
   }, [posts]);
 
   const suggestedAccounts = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase('tr-TR');
+    const q = search.trim().replace(/^@+/, '').toLocaleLowerCase('tr-TR');
     const base = members.filter((m) => {
       if (dismissedIds.has(m.uid)) return false;
       if (q) {
         return (
           m.displayName.toLocaleLowerCase('tr-TR').includes(q) ||
-          m.username.toLocaleLowerCase('tr-TR').includes(q)
+          m.username.toLocaleLowerCase('tr-TR').includes(q) ||
+          m.bio.toLocaleLowerCase('tr-TR').includes(q)
         );
       }
       return !followingIds.has(m.uid);
     });
 
-    // Prioritize members who already follow you, then by post activity
+    // Prioritize exact username matches when searching, then mutuals & activity
     return [...base].sort((a, b) => {
+      if (q) {
+        const aExact = a.username.toLocaleLowerCase('tr-TR') === q ? 1 : 0;
+        const bExact = b.username.toLocaleLowerCase('tr-TR') === q ? 1 : 0;
+        if (aExact !== bExact) return bExact - aExact;
+        const aStarts = a.username.toLocaleLowerCase('tr-TR').startsWith(q) ? 1 : 0;
+        const bStarts = b.username.toLocaleLowerCase('tr-TR').startsWith(q) ? 1 : 0;
+        if (aStarts !== bStarts) return bStarts - aStarts;
+      }
       const aFollowsMe = followerIds.has(a.uid) ? 1 : 0;
       const bFollowsMe = followerIds.has(b.uid) ? 1 : 0;
       if (aFollowsMe !== bFollowsMe) return bFollowsMe - aFollowsMe;
@@ -277,27 +285,27 @@ export function FindPeopleView({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-white flex flex-col"
+      className="fixed inset-0 z-50 bg-white dark:bg-[#0F0D16] flex flex-col"
     >
       {toast && (
-        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-[#12101A] text-white text-xs font-semibold shadow-lg">
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-[#12101A] dark:bg-[#F4F3F9] text-white dark:text-[#12101A] text-xs font-semibold shadow-lg">
           {toast}
         </div>
       )}
 
       {/* Top Header Bar */}
-      <header className="shrink-0 bg-white">
-        <div className="max-w-[960px] mx-auto h-14 px-3 flex items-center justify-between">
+      <header className="shrink-0 bg-white dark:bg-[#0F0D16]">
+        <div className="max-w-[720px] mx-auto h-14 px-3 flex items-center justify-between">
           <button
             type="button"
             onClick={onClose}
             aria-label="Geri"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] dark:text-[#F4F3F9] hover:bg-[#F5F5F9] dark:hover:bg-[#1D1A2B] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-6 h-6" strokeWidth={2} />
           </button>
 
-          <h1 className="text-[17px] font-bold text-[#12101A] tracking-tight">
+          <h1 className="text-[16.5px] font-semibold text-[#12101A] dark:text-[#F4F3F9] tracking-tight">
             Kişileri bulun
           </h1>
 
@@ -306,20 +314,20 @@ export function FindPeopleView({
             onClick={() => setScannerOpen(true)}
             aria-label="QR tara"
             title="QR tara"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] hover:bg-[#F5F5F9] transition-colors cursor-pointer"
+            className="w-10 h-10 rounded-full flex items-center justify-center text-[#12101A] dark:text-[#F4F3F9] hover:bg-[#F5F5F9] dark:hover:bg-[#1D1A2B] transition-colors cursor-pointer"
           >
-            <ScanLine className="w-[22px] h-[22px]" strokeWidth={2} />
+            <ScanLine className="w-[21px] h-[21px]" strokeWidth={2} />
           </button>
         </div>
       </header>
 
       {/* Scrollable Content */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-[960px] mx-auto px-3.5 sm:px-5 pt-1 pb-14">
-          {/* Search Bar */}
+        <div className="max-w-[720px] mx-auto px-4 pt-1 pb-14">
+          {/* TikTok-style Minimal Search Bar */}
           <div className="relative">
             <Search
-              className="w-[18px] h-[18px] text-[#7B7891] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-[17px] h-[17px] text-[#7B7891] dark:text-[#9D98B4] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               strokeWidth={2}
             />
             <input
@@ -327,55 +335,46 @@ export function FindPeopleView({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ada veya kullanıcı adına göre arayın"
-              className="w-full h-11 pl-10 pr-9 rounded-xl bg-[#F4F4F6] text-[14.5px] text-[#12101A] placeholder:text-[#7B7891] outline-none focus:bg-[#EFEFF3] transition-colors"
+              placeholder="İsim veya @kullanıcı adı ara"
+              className="w-full h-11 pl-10 pr-9 rounded-full bg-[#F1F1F4] dark:bg-[#1D1A2B] text-[14.5px] text-[#12101A] dark:text-[#F4F3F9] placeholder:text-[#7B7891] dark:placeholder:text-[#8E89A6] outline-none focus:ring-2 focus:ring-[#34237A]/20 dark:focus:ring-[#7C5CFF]/35 transition-shadow"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label="Aramayı temizle"
-                className="w-6 h-6 rounded-full bg-[#D8D8E2] text-white flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                className="w-6 h-6 rounded-full bg-[#CFCFD8] dark:bg-[#3A3552] text-white flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" strokeWidth={2.5} />
               </button>
             )}
           </div>
 
-          {/* Quick Action Menu Rows (Grouped List Card) */}
+          {/* Compact Quick Action Strip */}
           {!search.trim() && (
-            <div className="mt-4">
-              <p className="px-1.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-[#7B7891]">
-                Keşfet ve paylaş
-              </p>
-              <div className="bg-white border border-[#E8E8F0] rounded-2xl divide-y divide-[#F2F2F6] overflow-hidden">
-                {quickActions.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={item.onClick}
-                      className="w-full py-3 px-3.5 flex items-center gap-3.5 text-left hover:bg-[#FAFAFC] transition-colors cursor-pointer"
-                    >
-                      <span
-                        className={`w-11 h-11 rounded-2xl ${item.bg} text-white flex items-center justify-center shrink-0 shadow-xs`}
-                      >
-                        <Icon className="w-[20px] h-[20px]" strokeWidth={2.1} />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[15px] font-semibold text-[#12101A] leading-snug">
-                          {item.title}
-                        </p>
-                        <p className="text-[12.5px] text-[#7B7891] leading-snug mt-0.5 truncate">
-                          {item.subtitle}
-                        </p>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-[#B5B3C4] shrink-0" strokeWidth={2} />
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="mt-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              {quickActions.slice(0, 4).map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={item.onClick}
+                    className="h-9 px-3.5 rounded-full bg-[#F4F4F7] dark:bg-[#1D1A2B] hover:bg-[#EAEAEF] dark:hover:bg-[#262238] text-[13px] font-medium text-[#161322] dark:text-[#F4F3F9] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    <Icon className="w-3.5 h-3.5 text-[#5E5B72] dark:text-[#B4A3FF]" strokeWidth={2} />
+                    <span>{item.id === 'discover' ? 'Keşfet' : item.id === 'qr' ? 'QR kodum' : item.id === 'invite' ? 'Davet et' : 'Ara'}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => void handleCopyProfileLink()}
+                className="h-9 px-3.5 rounded-full bg-[#F4F4F7] dark:bg-[#1D1A2B] hover:bg-[#EAEAEF] dark:hover:bg-[#262238] text-[13px] font-medium text-[#161322] dark:text-[#F4F3F9] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <Link2 className="w-3.5 h-3.5 text-[#5E5B72] dark:text-[#B4A3FF]" strokeWidth={2} />
+                <span>Bağlantıyı kopyala</span>
+              </button>
             </div>
           )}
 
@@ -456,16 +455,16 @@ export function FindPeopleView({
                           </div>
 
                           <div className="min-w-0 flex-1">
-                            <p className="text-[15.5px] font-bold text-[#12101A] truncate leading-snug">
+                            <p className="text-[15px] font-semibold text-[#12101A] dark:text-[#F4F3F9] truncate leading-snug">
                               {member.displayName}
                             </p>
-                            <p className="text-[13px] text-[#7B7891] truncate leading-snug">
+                            <p className="text-[12.5px] text-[#7B7891] dark:text-[#9D98B4] truncate leading-snug">
                               @{member.username}
-                            </p>
-                            <p className="text-[12.5px] text-[#7B7891] truncate leading-snug mt-0.5">
-                              {isFollower
-                                ? 'Sizi takip ediyor'
-                                : member.bio || `${Math.max(0, member.postsCount)} gönderi`}
+                              {isFollower ? (
+                                <span className="text-[#FE2C55]"> · Sizi takip ediyor</span>
+                              ) : (
+                                <span className="tabular-nums"> · {Math.max(0, member.postsCount)} gönderi</span>
+                              )}
                             </p>
                           </div>
                         </button>
@@ -475,9 +474,9 @@ export function FindPeopleView({
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleToggleFollow(member)}
-                            className={`h-9 min-w-[100px] px-4 rounded-full text-[13.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center ${
+                            className={`h-8 min-w-[92px] px-3.5 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center whitespace-nowrap ${
                               isFollowing
-                                ? 'bg-[#F1F1F4] hover:bg-[#E6E6EC] text-[#12101A]'
+                                ? 'bg-[#F1F1F4] dark:bg-[#252136] hover:bg-[#E6E6EC] dark:hover:bg-[#302B45] text-[#12101A] dark:text-[#F4F3F9]'
                                 : 'bg-[#FE2C55] hover:bg-[#E4254B] text-white'
                             }`}
                           >

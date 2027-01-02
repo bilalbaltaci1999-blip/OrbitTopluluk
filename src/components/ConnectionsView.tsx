@@ -551,7 +551,7 @@ export function ConnectionsView({
                   <span className="tabular-nums">{tab.count}</span>
                 )}
                 {isActive && (
-                  <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-[#12101A] rounded-full" />
+                  <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-[#12101A] dark:bg-white rounded-full" />
                 )}
               </button>
             );

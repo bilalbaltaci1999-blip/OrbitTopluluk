@@ -1,4 +1,5 @@
 import type { PublicProfile } from '../types';
+import { isSafeExternalHttpsUrl } from './validation';
 
 export type LinkKey = 'website' | 'instagram' | 'tiktok' | 'youtube' | 'x';
 
@@ -11,7 +12,6 @@ export const PROFILE_LINKS: Array<{ key: LinkKey; label: string; base: string }>
 ];
 
 const HANDLE = /^[A-Za-z0-9._-]{1,50}$/;
-const WEBSITE = /^https:\/\/[^\s/?#@:]+\.[a-zA-Z][a-zA-Z0-9-]*([/?#]\S*)?$/;
 
 /** Kaydedilecek değeri döndürür; boş dize bağlantıyı kaldırır, null geçersizdir. */
 export function normalizeLink(key: LinkKey, raw: string): string | null {
@@ -19,7 +19,7 @@ export function normalizeLink(key: LinkKey, raw: string): string | null {
   if (!value) return '';
   if (key === 'website') {
     if (!/^[a-z]+:\/\//i.test(value)) value = `https://${value}`;
-    return value.length <= 200 && WEBSITE.test(value) ? value : null;
+    return value.length <= 200 && isSafeExternalHttpsUrl(value) ? value : null;
   }
   // Tam profil adresi yapıştırılırsa yalnızca kullanıcı adını al
   value = value

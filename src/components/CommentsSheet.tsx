@@ -216,7 +216,7 @@ export function CommentsSheet({
               aria-label="Yorumları sırala"
               className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                 sortBy === 'likes'
-                  ? 'bg-[#12101A] text-white'
+                  ? 'bg-[#12101A] dark:bg-white text-white dark:text-[#12101A]'
                   : 'text-[#5A576C] hover:bg-[#F5F5F9]'
               }`}
             >

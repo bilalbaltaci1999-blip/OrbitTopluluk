@@ -288,6 +288,7 @@ export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
     >
       {toast && (
         <div
+          data-keep-light="true"
           onClick={(e) => e.stopPropagation()}
           className="fixed top-16 left-1/2 -translate-x-1/2 z-[90] px-4 py-2 rounded-full bg-white text-[#12101A] text-xs font-semibold shadow-xl cursor-default"
         >
@@ -326,6 +327,7 @@ export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
       {/* Center QR Card + Action Buttons */}
       <div className="flex-1 flex flex-col items-center justify-center px-5">
         <div
+          data-keep-light="true"
           onClick={(e) => e.stopPropagation()}
           className="w-full max-w-[300px] cursor-default"
         >

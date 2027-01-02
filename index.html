@@ -9,11 +9,39 @@
     <meta property="og:description" content="Güvenli kayıt, giriş, profil yönetimi ve sade gönderi akışı sunan modern Türkçe sosyal medya uygulaması." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#F5F5F9" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.gstatic.com wss://*.firebaseio.com https://fonts.googleapis.com https://fonts.gstatic.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com https://www.tiktok.com; object-src 'none'; base-uri 'self'; form-action 'self';"
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('orbit_last_appearance') || 'system';
+          var lite = localStorage.getItem('orbit_last_lite_mode') === '1';
+          var dark =
+            mode === 'dark' ||
+            (mode === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          root.classList.toggle('dark', dark);
+          root.setAttribute('data-theme', dark ? 'dark' : 'light');
+          root.setAttribute('data-appearance', mode);
+          root.classList.toggle('orbit-lite-mode', lite);
+          root.style.colorScheme = dark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', dark ? '#0F0D16' : '#F5F5F9');
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#F5F5F9] text-[#1E1B2E] antialiased selection:bg-[#34237A]/15 selection:text-[#34237A]">
+  <body class="bg-[#F5F5F9] dark:bg-[#0F0D16] text-[#1E1B2E] dark:text-[#F4F3F9] antialiased selection:bg-[#34237A]/15 dark:selection:bg-[#7C5CFF]/30 selection:text-[#34237A] dark:selection:text-[#EDE9FF]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

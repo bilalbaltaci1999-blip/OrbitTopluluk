@@ -40,6 +40,7 @@ export interface PublicProfile {
   tiktok?: string;
   youtube?: string;
   x?: string;
+  isMuted?: boolean;
 }
 
 export interface PostItem {
@@ -153,3 +154,79 @@ export interface FollowRelation {
 }
 
 export type AppView = 'feed' | 'members' | 'activity' | 'profile';
+
+export type PostReportStatus = 'open' | 'resolved' | 'dismissed';
+
+export interface PostReport {
+  id: string;
+  postId: string;
+  reporterId: string;
+  reason: string;
+  createdAt: Timestamp | null;
+  status?: PostReportStatus;
+  reviewedBy?: string;
+  reviewedAt?: Timestamp | null;
+  resolutionNote?: string;
+}
+
+export type AdminRoleKind = 'admin' | 'moderator';
+
+export interface AdminRoleRecord {
+  uid: string;
+  role: AdminRoleKind;
+  label: string;
+  grantedBy: string;
+  createdAt: Timestamp | null;
+}
+
+export type AnnouncementTone = 'info' | 'warning' | 'maintenance';
+
+export interface SystemConfigRecord {
+  id: 'app';
+  announcementEnabled: boolean;
+  announcementTitle: string;
+  announcementBody: string;
+  announcementTone: AnnouncementTone;
+  maintenanceMode: boolean;
+  registrationOpen: boolean;
+  postingOpen?: boolean;
+  messagingOpen?: boolean;
+  slowModeSeconds?: number;
+  updatedBy: string;
+  updatedAt: Timestamp | null;
+}
+
+export type AdminAuditAction =
+  | 'delete_post'
+  | 'delete_story'
+  | 'delete_comment'
+  | 'delete_highlight'
+  | 'update_profile'
+  | 'resolve_report'
+  | 'dismiss_report'
+  | 'delete_report'
+  | 'update_config'
+  | 'grant_admin'
+  | 'revoke_admin';
+
+export type AdminAuditTargetType =
+  | 'post'
+  | 'story'
+  | 'comment'
+  | 'highlight'
+  | 'profile'
+  | 'report'
+  | 'config'
+  | 'admin';
+
+export interface AdminAuditLogRecord {
+  id: string;
+  actorUid: string;
+  actorLabel: string;
+  action: AdminAuditAction;
+  targetType: AdminAuditTargetType;
+  targetId: string;
+  summary: string;
+  createdAt: Timestamp | null;
+}
+

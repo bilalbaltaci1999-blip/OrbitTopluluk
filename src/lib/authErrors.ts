@@ -18,16 +18,25 @@ export function mapAuthError(error: unknown): FriendlyAuthError {
       };
     case 'auth/email-already-in-use':
       return { message: 'Bu e-posta adresi zaten başka bir hesapla kayıtlı. Giriş yapmayı deneyin.' };
+    case 'auth/account-exists-with-different-credential':
+      return { message: 'Bu e-posta adresi farklı bir giriş yöntemiyle kayıtlı. Mevcut yönteminizle giriş yapın.' };
     case 'auth/invalid-email':
       return { message: 'Geçersiz e-posta adresi biçimi.' };
+    case 'auth/missing-password':
+      return { message: 'Lütfen şifrenizi girin.' };
     case 'auth/weak-password':
-      return { message: 'Şifreniz en az 6 karakter uzunluğunda olmalı.' };
+      return { message: 'Şifreniz en az 8 karakter uzunluğunda, harf ve rakam içeren güçlü bir şifre olmalı.' };
+    case 'auth/user-disabled':
+      return { message: 'Bu hesap güvenlik veya kural ihlali nedeniyle askıya alındı.' };
     case 'auth/user-not-found':
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
       return { message: 'E-posta adresi veya şifre hatalı. Lütfen kontrol edip tekrar deneyin.' };
     case 'auth/too-many-requests':
-      return { message: 'Çok fazla başarısız deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.' };
+      return { message: 'Çok fazla başarısız deneme yapıldı. Güvenliğiniz için lütfen biraz bekleyip tekrar deneyin.' };
+    case 'auth/expired-action-code':
+    case 'auth/invalid-action-code':
+      return { message: 'Bu doğrulama veya sıfırlama bağlantısının süresi dolmuş. Lütfen yeni bir bağlantı isteyin.' };
     case 'auth/popup-closed-by-user':
       return { message: 'Giriş penceresi kapatıldı. Hazır olduğunuzda tekrar deneyin.' };
     case 'auth/popup-blocked':

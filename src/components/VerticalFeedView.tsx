@@ -17,6 +17,14 @@ import {
   type PostItem,
   type PublicProfile,
 } from '../types';
+import {
+  SETTINGS_UPDATED_EVENT,
+  addNotInterestedPost,
+  contentMatchesMutedWords,
+  loadAppSettings,
+  triggerHaptic,
+  type AppSettings,
+} from '../lib/appSettings';
 import { fetchPostCommentCounts } from '../services/socialService';
 import { Avatar } from './Avatar';
 import { CommentsSheet } from './CommentsSheet';
@@ -102,11 +110,36 @@ export function VerticalFeedView({
   const [deleting, setDeleting] = useState(false);
   const [activeCommentPost, setActiveCommentPost] = useState<PostItem | null>(null);
   const [activeSharePost, setActiveSharePost] = useState<PostItem | null>(null);
-  const [hiddenPostIds, setHiddenPostIds] = useState<Set<string>>(new Set());
+  const [appSettings, setAppSettings] = useState<AppSettings>(() =>
+    loadAppSettings(currentUser.uid),
+  );
   const [commentCounts, setCommentCounts] = useState<Map<string, number>>(new Map());
   const [toast, setToast] = useState<string | null>(null);
   const lastTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setAppSettings(loadAppSettings(currentUser.uid));
+    const onSettingsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ uid?: string; settings?: AppSettings }>).detail;
+      if (detail?.uid === currentUser.uid && detail.settings) {
+        setAppSettings(detail.settings);
+      }
+    };
+    window.addEventListener(SETTINGS_UPDATED_EVENT, onSettingsUpdated);
+    return () => {
+      window.removeEventListener(SETTINGS_UPDATED_EVENT, onSettingsUpdated);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, [currentUser.uid]);
+
+  const hiddenPostIds = useMemo(
+    () => new Set(appSettings.notInterestedPostIds),
+    [appSettings.notInterestedPostIds],
+  );
 
   const postIdsKey = useMemo(() => posts.map((p) => p.id).join(','), [posts]);
 
@@ -135,6 +168,12 @@ export function VerticalFeedView({
     const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     return posts.filter((post) => {
       if (hiddenPostIds.has(post.id)) return false;
+      if (
+        post.authorId !== currentUser.uid &&
+        contentMatchesMutedWords(post.content, appSettings.mutedWords)
+      ) {
+        return false;
+      }
       if (feedScope === 'following') {
         if (!followingIds.has(post.authorId) && post.authorId !== currentUser.uid) {
           return false;
@@ -146,7 +185,15 @@ export function VerticalFeedView({
       }
       return true;
     });
-  }, [posts, hiddenPostIds, feedScope, followingIds, currentUser.uid, searchQuery]);
+  }, [
+    posts,
+    hiddenPostIds,
+    appSettings.mutedWords,
+    feedScope,
+    followingIds,
+    currentUser.uid,
+    searchQuery,
+  ]);
 
   const handleCardTap = (post: PostItem) => {
     const now = Date.now();
@@ -167,6 +214,7 @@ export function VerticalFeedView({
 
   const handleLikeClick = async (post: PostItem) => {
     if (busyLikeId === post.id) return;
+    triggerHaptic(appSettings.haptics, 10);
     setBusyLikeId(post.id);
     try {
       await onToggleLike(post);
@@ -319,6 +367,7 @@ export function VerticalFeedView({
           <p className="text-sm text-white/85 max-w-xs">{error}</p>
           <button
             type="button"
+            data-keep-light="true"
             onClick={onRefresh}
             className="h-10 px-5 rounded-full bg-white text-[#12101A] text-xs font-bold cursor-pointer hover:opacity-90 transition-opacity"
           >
@@ -342,6 +391,7 @@ export function VerticalFeedView({
               <>
                 <button
                   type="button"
+                  data-keep-light="true"
                   onClick={() => onChangeScope('foryou')}
                   className="h-9 px-4 rounded-full bg-white text-[#12101A] text-xs font-bold cursor-pointer"
                 >
@@ -358,6 +408,7 @@ export function VerticalFeedView({
             ) : (activeCategory !== 'Tümü' || searchQuery.trim()) && (
               <button
                 type="button"
+                data-keep-light="true"
                 onClick={() => {
                   onChangeCategory('Tümü');
                   onChangeSearch('');
@@ -625,12 +676,10 @@ export function VerticalFeedView({
           currentUser={currentUser}
           onClose={() => setActiveSharePost(null)}
           onNotInterested={(postId) => {
-            setHiddenPostIds((prev) => {
-              const next = new Set(prev);
-              next.add(postId);
-              return next;
-            });
-            showToast('Bu gönderi gizlendi.');
+            const next = addNotInterestedPost(currentUser.uid, postId);
+            setAppSettings(next);
+            triggerHaptic(next.haptics, 10);
+            showToast('Bu gönderi gizlendi. Ayarlar > İlgilenmediklerin bölümünden geri alabilirsin.');
           }}
           onToast={showToast}
         />

@@ -103,13 +103,13 @@ export function ProfileLinksEditor({
                     <button
                       type="submit"
                       disabled={saving}
-                      className="h-10 px-4 rounded-xl bg-[#1E1B2E] text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+                      className="h-10 px-4 rounded-xl bg-[#1E1B2E] dark:bg-white text-white dark:text-[#12101A] text-sm font-semibold cursor-pointer disabled:opacity-50"
                     >
                       {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Kaydet'}
                     </button>
                   </div>
                   <p className="mt-1.5 text-xs text-[#8A889E]">Boş bırakıp kaydedersen kaldırılır.</p>
-                  {error && <p className="mt-1.5 text-xs text-red-700">{error}</p>}
+                  {error && <p className="mt-1.5 text-xs text-red-700 dark:text-red-400">{error}</p>}
                 </form>
               )}
             </div>

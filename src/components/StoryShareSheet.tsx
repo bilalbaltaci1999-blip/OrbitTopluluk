@@ -328,7 +328,9 @@ export function StoryShareSheet({
                       {(isSending || isSent) && (
                         <span
                           className={`w-5 h-5 rounded-full flex items-center justify-center absolute -bottom-0.5 -right-0.5 ring-2 ring-white ${
-                            isSent ? 'bg-emerald-500 text-white' : 'bg-[#12101A] text-white'
+                            isSent
+                              ? 'bg-emerald-500 text-white'
+                              : 'bg-[#12101A] dark:bg-white text-white dark:text-[#12101A]'
                           }`}
                         >
                           {isSending ? (

@@ -915,7 +915,10 @@ export function StoryViewerModal({
 
       {/* Subtle Toast Banner */}
       {toast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-white text-[#1E1B2E] text-xs font-semibold shadow-lg">
+        <div
+          data-keep-light="true"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-white text-[#1E1B2E] text-xs font-semibold shadow-lg"
+        >
           {toast}
         </div>
       )}

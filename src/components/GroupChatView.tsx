@@ -1338,7 +1338,7 @@ export function GroupChatView({
                       <span
                         className={`w-11 h-11 rounded-full ${opt.swatchClass} flex items-center justify-center ${
                           prefs.bubble === opt.id
-                            ? 'ring-2 ring-offset-2 ring-[#1E1B2E]'
+                            ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#181523] ring-[#1E1B2E] dark:ring-white'
                             : ''
                         }`}
                       >
@@ -1388,14 +1388,14 @@ export function GroupChatView({
                       <span
                         className={`w-14 h-20 rounded-xl ${opt.swatchClass} flex items-center justify-center ${
                           prefs.wallpaper === opt.id
-                            ? 'ring-2 ring-offset-2 ring-[#34237A]'
+                            ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#181523] ring-[#34237A] dark:ring-[#9E8CFF]'
                             : ''
                         }`}
                       >
                         {prefs.wallpaper === opt.id && (
                           <Check
                             className={`w-5 h-5 ${
-                              opt.isDark ? 'text-white' : 'text-[#34237A]'
+                              opt.isDark ? 'text-white' : 'text-[#34237A] dark:text-[#C4B5FD]'
                             }`}
                           />
                         )}
@@ -1730,17 +1730,17 @@ export function GroupChatView({
           </div>
         ) : visibleMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center px-6">
-            <div className="w-12 h-12 rounded-full bg-[#F1F1F3] text-[#1E1B2E] flex items-center justify-center mb-3">
+            <div className="w-12 h-12 rounded-full bg-[#F1F1F3] dark:bg-[#221E31] text-[#1E1B2E] dark:text-[#F4F3F9] flex items-center justify-center mb-3">
               <Users className="w-5 h-5" />
             </div>
             <p
               className={`text-sm font-semibold ${
-                wallpaper.isDark ? 'text-white' : 'text-[#1E1B2E]'
+                wallpaper.isDark ? 'text-white' : 'text-[#1E1B2E] dark:text-[#F4F3F9]'
               }`}
             >
               {searchQuery ? 'Sonuç bulunamadı' : 'Sohbet hazır'}
             </p>
-            <p className="text-xs text-[#8A889E] mt-1">
+            <p className="text-xs text-[#8A889E] dark:text-[#A8A4BD] mt-1">
               {searchQuery
                 ? 'Farklı bir kelime deneyebilirsiniz.'
                 : 'İlk mesajı yazarak konuşmayı başlatın.'}
@@ -1762,7 +1762,7 @@ export function GroupChatView({
                 ? bubbleTheme.bubbleClass
                 : wallpaper.isDark
                   ? 'bg-[#262334] text-white'
-                  : 'bg-[#F1F1F3] text-[#1E1B2E]');
+                  : 'bg-[#F1F1F3] dark:bg-[#221E31] text-[#1E1B2E] dark:text-[#F4F3F9]');
             const isColored = isMine || Boolean(ownTheme);
             // Balonun kuyruğu, balonun rengini devralır
             const tail = (
@@ -2289,7 +2289,7 @@ export function GroupChatView({
               }
             }}
             aria-label={drawer === 'plus' ? 'Klavye' : 'Daha fazla'}
-            className="w-9 h-9 rounded-full bg-[#1E1B2E] text-white flex items-center justify-center shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+            className="w-9 h-9 rounded-full bg-[#1E1B2E] dark:bg-white text-white dark:text-[#12101A] flex items-center justify-center shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
           >
             {drawer === 'plus' ? (
               <Keyboard className="w-[18px] h-[18px]" />

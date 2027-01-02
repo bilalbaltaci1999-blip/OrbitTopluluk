@@ -11,6 +11,10 @@ export function mapFirestoreError(
   let rawMessage = '';
   let rawCode = '';
 
+  if (error instanceof Error && error.name === 'SafetyError' && error.message.trim()) {
+    return error.message;
+  }
+
   if (typeof error === 'object' && error !== null && 'code' in error) {
     rawCode = String((error as { code: unknown }).code ?? '');
   }

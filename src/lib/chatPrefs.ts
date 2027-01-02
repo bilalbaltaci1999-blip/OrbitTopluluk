@@ -55,8 +55,8 @@ export const BUBBLE_THEMES: Array<{
   {
     id: 'dark',
     label: 'Gece',
-    swatchClass: 'bg-[#1E1B2E]',
-    bubbleClass: 'bg-[#1E1B2E] text-white',
+    swatchClass: 'bg-[#1E1B2E] dark:bg-[#463F63]',
+    bubbleClass: 'bg-[#1E1B2E] dark:bg-[#3A3354] text-white',
   },
 ];
 
@@ -69,23 +69,23 @@ export const WALLPAPER_OPTIONS: Array<{
 }> = [
   {
     id: 'white',
-    label: 'Beyaz',
-    swatchClass: 'bg-white border border-[#E0E0EA]',
-    bgClass: 'bg-white',
+    label: 'Varsayılan',
+    swatchClass: 'bg-white dark:bg-[#191625] border border-[#E0E0EA] dark:border-[#3A354E]',
+    bgClass: 'bg-white dark:bg-[#0F0D16]',
     isDark: false,
   },
   {
     id: 'lavender',
     label: 'Lavanta',
-    swatchClass: 'bg-[#F3F1FA] border border-[#DFD8F5]',
-    bgClass: 'bg-[#F3F1FA]',
+    swatchClass: 'bg-[#F3F1FA] dark:bg-[#241D40] border border-[#DFD8F5] dark:border-[#42366E]',
+    bgClass: 'bg-[#F3F1FA] dark:bg-[#161227]',
     isDark: false,
   },
   {
     id: 'cream',
     label: 'Krem',
-    swatchClass: 'bg-[#FBF8F3] border border-[#EAE2D4]',
-    bgClass: 'bg-[#FBF8F3]',
+    swatchClass: 'bg-[#FBF8F3] dark:bg-[#2A2218] border border-[#EAE2D4] dark:border-[#4A3B28]',
+    bgClass: 'bg-[#FBF8F3] dark:bg-[#1A1510]',
     isDark: false,
   },
   {

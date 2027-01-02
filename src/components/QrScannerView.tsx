@@ -50,6 +50,16 @@ export function QrScannerView({
   const [followingBusy, setFollowingBusy] = useState(false);
   const [followed, setFollowed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const resolvingRef = useRef(false);
+  const foundMemberRef = useRef<PublicProfile | null>(null);
+
+  useEffect(() => {
+    resolvingRef.current = resolving;
+  }, [resolving]);
+
+  useEffect(() => {
+    foundMemberRef.current = foundMember;
+  }, [foundMember]);
 
   useEffect(() => {
     if (!toast) return;
@@ -70,14 +80,15 @@ export function QrScannerView({
 
   const handleDecoded = useCallback(
     async (data: string) => {
-      if (resolving || foundMember) return;
+      if (resolvingRef.current || foundMemberRef.current) return;
       const username = extractUsernameFromQr(data);
       if (!username) {
-        setRawResult(data);
+        setRawResult(data.slice(0, 160));
         setToast('Geçerli bir Orbit Sohbet profil QR kodu bulunamadı.');
         return;
       }
 
+      resolvingRef.current = true;
       setResolving(true);
       setRawResult(null);
       try {
@@ -89,6 +100,7 @@ export function QrScannerView({
           setToast(`@${username} kullanıcısı bulunamadı.`);
           return;
         }
+        foundMemberRef.current = match;
         setFoundMember(match);
         setFollowed(false);
         if (match.uid !== profile.uid) {
@@ -97,10 +109,11 @@ export function QrScannerView({
       } catch {
         setToast('Profil sorgulanırken bir sorun oluştu.');
       } finally {
+        resolvingRef.current = false;
         setResolving(false);
       }
     },
-    [foundMember, profile, resolving],
+    [profile],
   );
 
   useEffect(() => {
@@ -198,28 +211,45 @@ export function QrScannerView({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setToast('Lütfen galeriden geçerli bir görsel seçin.');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setToast('Görsel boyutu en fazla 15 MB olabilir.');
+      return;
+    }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
         const canvas = canvasRef.current ?? document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const targetW = Math.max(1, Math.round(img.width * scale));
+        const targetH = Math.max(1, Math.round(img.height * scale));
+        canvas.width = targetW;
+        canvas.height = targetH;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return;
-        ctx.drawImage(img, 0, 0);
-        const imageData = ctx.getImageData(0, 0, img.width, img.height);
-        const code = jsQR(imageData.data, img.width, img.height);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const imageData = ctx.getImageData(0, 0, targetW, targetH);
+        const code = jsQR(imageData.data, targetW, targetH);
         if (code?.data) {
           void handleDecoded(code.data);
         } else {
           setToast('Görselde QR kodu algılanamadı.');
         }
-      };
-      img.src = String(reader.result);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      setToast('Görsel okunamadı. Lütfen başka bir görsel deneyin.');
+    };
+    img.src = objectUrl;
   };
 
   const handleFollowFound = async () => {
@@ -263,7 +293,10 @@ export function QrScannerView({
       <div className="absolute inset-0 bg-black/35 pointer-events-none" />
 
       {toast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-full bg-white text-[#12101A] text-xs font-semibold shadow-xl whitespace-nowrap">
+        <div
+          data-keep-light="true"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-full bg-white text-[#12101A] text-xs font-semibold shadow-xl whitespace-nowrap"
+        >
           {toast}
         </div>
       )}

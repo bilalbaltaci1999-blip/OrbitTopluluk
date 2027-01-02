@@ -177,18 +177,18 @@ export function MobileBottomNav({
           onClick={() => setComposeOpen(false)}
         >
           <div
-            className="w-full sm:max-w-[540px] max-h-[90dvh] overflow-y-auto bg-[#F5F5F9] rounded-t-3xl sm:rounded-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 border-t sm:border border-[#E6E6EE] shadow-2xl"
+            className="w-full sm:max-w-[540px] max-h-[90dvh] overflow-y-auto bg-[#F5F5F9] dark:bg-[#14111E] rounded-t-3xl sm:rounded-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 border-t sm:border border-[#E6E6EE] dark:border-[#2A263B] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sm:hidden w-10 h-1 bg-[#D4D3E3] rounded-full mx-auto mb-3" />
+            <div className="sm:hidden w-10 h-1 bg-[#D4D3E3] dark:bg-[#3A354E] rounded-full mx-auto mb-3" />
             <div className="flex items-center justify-between mb-3 px-1">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Avatar name={profile.displayName} src={profile.photoURL} size="sm" />
                 <div className="min-w-0">
-                  <h2 className="font-display text-[15.5px] font-bold text-[#1E1B2E] leading-tight">
+                  <h2 className="font-display text-[15.5px] font-bold text-[#1E1B2E] dark:text-[#F4F3F9] leading-tight">
                     Yeni paylaşım
                   </h2>
-                  <p className="text-[11.5px] text-[#7B7891] truncate">
+                  <p className="text-[11.5px] text-[#7B7891] dark:text-[#A8A4BD] truncate">
                     @{profile.username}
                   </p>
                 </div>
@@ -197,7 +197,7 @@ export function MobileBottomNav({
                 type="button"
                 onClick={() => setComposeOpen(false)}
                 aria-label="Kapat"
-                className="w-8 h-8 flex items-center justify-center text-[#6B6880] hover:text-[#1E1B2E] hover:bg-[#E7E7EE] rounded-full transition-colors cursor-pointer shrink-0"
+                className="w-8 h-8 flex items-center justify-center text-[#6B6880] dark:text-[#A8A4BD] hover:text-[#1E1B2E] dark:hover:text-white hover:bg-[#E7E7EE] dark:hover:bg-[#2A253C] rounded-full transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -220,7 +220,7 @@ export function MobileBottomNav({
       {/* Clean Icon-Only 5-Slot Bottom Navigation Bar */}
       <nav
         aria-label="Alt menü"
-        className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#EAEAF1] pb-[env(safe-area-inset-bottom)]"
+        className="fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#14111E]/95 backdrop-blur-md border-t border-[#EAEAF1] dark:border-[#262236] pb-[env(safe-area-inset-bottom)]"
       >
         <div className="max-w-[480px] mx-auto h-[58px] px-2 grid grid-cols-5 items-center">
           {/* 1. Ana sayfa */}
@@ -236,7 +236,7 @@ export function MobileBottomNav({
             {isFeed && (
               <span
                 aria-hidden="true"
-                className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1E1B2E]"
+                className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1E1B2E] dark:bg-white"
               />
             )}
           </button>
@@ -254,12 +254,12 @@ export function MobileBottomNav({
             {isSearch && (
               <span
                 aria-hidden="true"
-                className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1E1B2E]"
+                className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1E1B2E] dark:bg-white"
               />
             )}
           </button>
 
-          {/* 3. Create (+) Button — crisp dark pill with symmetric indigo/orange brand edges */}
+          {/* 3. Create (+) Button — crisp dark pill (white in dark mode) with symmetric indigo/orange brand edges */}
           <div className="flex items-center justify-center">
             <button
               type="button"
@@ -270,13 +270,13 @@ export function MobileBottomNav({
             >
               <span
                 aria-hidden="true"
-                className="absolute inset-y-0 left-0 w-[40px] rounded-[9px] bg-[#34237A]"
+                className="absolute inset-y-0 left-0 w-[40px] rounded-[9px] bg-[#34237A] dark:bg-[#7C5CFF]"
               />
               <span
                 aria-hidden="true"
                 className="absolute inset-y-0 right-0 w-[40px] rounded-[9px] bg-[#E56B2E]"
               />
-              <span className="relative z-10 w-[40px] h-[30px] rounded-[9px] bg-[#1E1B2E] flex items-center justify-center shadow-xs">
+              <span className="relative z-10 w-[40px] h-[30px] rounded-[9px] bg-[#1E1B2E] dark:bg-white text-white dark:text-[#12101A] flex items-center justify-center shadow-xs">
                 <svg
                   width="18"
                   height="18"
@@ -286,7 +286,7 @@ export function MobileBottomNav({
                 >
                   <path
                     d="M10 4.25v11.5M4.25 10h11.5"
-                    stroke="#FFFFFF"
+                    stroke="currentColor"
                     strokeWidth="2.4"
                     strokeLinecap="round"
                   />
@@ -308,7 +308,7 @@ export function MobileBottomNav({
             {isActivity && (
               <span
                 aria-hidden="true"
-                className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1E1B2E]"
+                className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1E1B2E] dark:bg-white"
               />
             )}
           </button>
@@ -323,10 +323,10 @@ export function MobileBottomNav({
             className="group relative h-full min-h-[44px] flex items-center justify-center active:scale-90 transition-transform duration-150 cursor-pointer"
           >
             <span
-              className={`rounded-full p-[2px] bg-white transition-all ${
+              className={`rounded-full p-[2px] bg-white dark:bg-[#14111E] transition-all ${
                 isProfile
-                  ? 'ring-[1.8px] ring-[#1E1B2E]'
-                  : 'ring-1 ring-[#DFDFE9] group-hover:ring-[#9E9CB0]'
+                  ? 'ring-[1.8px] ring-[#1E1B2E] dark:ring-white'
+                  : 'ring-1 ring-[#DFDFE9] dark:ring-[#3A354E] group-hover:ring-[#9E9CB0] dark:group-hover:ring-[#6F6A86]'
               }`}
             >
               <Avatar

@@ -12,9 +12,13 @@ import { auth, googleProvider } from '../firebase';
 import { mapAuthError } from '../lib/authErrors';
 import {
   LIMITS,
+  checkAuthRateLimit,
+  getPasswordStrength,
   normalizeUsername,
+  recordAuthAttempt,
   validateDisplayName,
   validateEmail,
+  validateNewPassword,
   validateUsername,
 } from '../lib/validation';
 import authHeroImg from '../assets/images/auth_hero_community_1798661966442.jpg';
@@ -65,7 +69,9 @@ export function AuthScreen() {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -81,6 +87,12 @@ export function AuthScreen() {
       window.clearTimeout(doneTimer);
     };
   }, []);
+
+  useEffect(() => {
+    if (resetCooldown <= 0) return;
+    const timer = window.setTimeout(() => setResetCooldown((c) => c - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resetCooldown]);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -103,7 +115,17 @@ export function AuthScreen() {
   };
 
   const handleLogin = async () => {
-    const emailErr = validateEmail(email);
+    if (honeypot.trim()) {
+      setError('İşlem güvenlik kontrolünden geçemedi. Lütfen tekrar deneyin.');
+      return;
+    }
+    const rl = checkAuthRateLimit('login', 6, 60_000);
+    if (!rl.allowed) {
+      setError(`Çok fazla giriş denemesi yapıldı. Lütfen ${rl.retryAfterSec} saniye bekleyin.`);
+      return;
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const emailErr = validateEmail(cleanEmail, { blockDisposable: false });
     if (emailErr) {
       setError(emailErr);
       return;
@@ -116,8 +138,9 @@ export function AuthScreen() {
     setSubmitting(true);
     clearLegacyPendingOnboarding();
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
     } catch (err) {
+      recordAuthAttempt('login', 60_000);
       setError(mapAuthError(err).message);
     } finally {
       setSubmitting(false);
@@ -125,6 +148,15 @@ export function AuthScreen() {
   };
 
   const handleRegister = async () => {
+    if (honeypot.trim()) {
+      setError('İşlem güvenlik kontrolünden geçemedi. Lütfen tekrar deneyin.');
+      return;
+    }
+    const rl = checkAuthRateLimit('register', 4, 120_000);
+    if (!rl.allowed) {
+      setError(`Çok fazla kayıt denemesi yapıldı. Lütfen ${rl.retryAfterSec} saniye bekleyin.`);
+      return;
+    }
     const nameErr = validateDisplayName(displayName);
     if (nameErr) {
       setError(nameErr);
@@ -136,20 +168,26 @@ export function AuthScreen() {
       setError(usernameErr);
       return;
     }
-    const emailErr = validateEmail(email);
+    const cleanEmail = email.trim().toLowerCase();
+    const emailErr = validateEmail(cleanEmail, { blockDisposable: true });
     if (emailErr) {
       setError(emailErr);
       return;
     }
-    if (password.length < LIMITS.PASSWORD_MIN) {
-      setError(`Şifre en az ${LIMITS.PASSWORD_MIN} karakter olmalı.`);
+    const passwordErr = validateNewPassword(password, {
+      email: cleanEmail,
+      username: cleanUsername,
+    });
+    if (passwordErr) {
+      setError(passwordErr);
       return;
     }
 
     setSubmitting(true);
     clearLegacyPendingOnboarding();
+    recordAuthAttempt('register', 120_000);
     try {
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
       try {
         localStorage.setItem(
           pendingProfileKey(cred.user.uid),
@@ -162,8 +200,16 @@ export function AuthScreen() {
       } catch {
         // Ignore storage quota errors
       }
-      await updateProfile(cred.user, { displayName: displayName.trim() });
-      await sendEmailVerification(cred.user);
+      try {
+        await updateProfile(cred.user, { displayName: displayName.trim() });
+      } catch {
+        // Never block verification email if profile displayName update fails
+      }
+      try {
+        await sendEmailVerification(cred.user);
+      } catch {
+        // User can resend verification from VerifyEmailScreen
+      }
     } catch (err) {
       setError(mapAuthError(err).message);
     } finally {
@@ -172,20 +218,46 @@ export function AuthScreen() {
   };
 
   const handleReset = async () => {
-    const emailErr = validateEmail(email);
+    if (honeypot.trim()) {
+      setError('İşlem güvenlik kontrolünden geçemedi. Lütfen tekrar deneyin.');
+      return;
+    }
+    if (resetCooldown > 0) {
+      setError(`Yeni sıfırlama bağlantısı istemek için ${resetCooldown} saniye bekleyin.`);
+      return;
+    }
+    const rl = checkAuthRateLimit('reset', 3, 120_000);
+    if (!rl.allowed) {
+      setError(`Çok fazla istek gönderildi. Lütfen ${rl.retryAfterSec} saniye bekleyin.`);
+      return;
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const emailErr = validateEmail(cleanEmail, { blockDisposable: false });
     if (emailErr) {
       setError(emailErr);
       return;
     }
 
     setSubmitting(true);
+    recordAuthAttempt('reset', 120_000);
+    const neutralSuccess =
+      'Bu e-posta adresine kayıtlı bir hesap varsa şifre sıfırlama bağlantısı gönderildi. Gelen kutunuzu ve spam klasörünüzü kontrol edin.';
     try {
-      await sendPasswordResetEmail(auth, email.trim());
-      setSuccessMessage(
-        'Şifre sıfırlama bağlantısı e-posta adresinize gönderildi. Lütfen gelen kutunuzu kontrol edin.',
-      );
+      await sendPasswordResetEmail(auth, cleanEmail);
+      setResetCooldown(60);
+      setSuccessMessage(neutralSuccess);
     } catch (err) {
-      setError(mapAuthError(err).message);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      // Avoid leaking whether an email address is registered
+      if (code === 'auth/user-not-found') {
+        setResetCooldown(60);
+        setSuccessMessage(neutralSuccess);
+      } else {
+        setError(mapAuthError(err).message);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -200,6 +272,7 @@ export function AuthScreen() {
     else void handleReset();
   };
 
+  const passwordStrength = mode === 'register' ? getPasswordStrength(password) : null;
   const isBusy = submitting || googleLoading;
 
   return (
@@ -213,15 +286,15 @@ export function AuthScreen() {
           }`}
         >
           {/* Ambient radial glow accents matching logo indigo & warm orange */}
-          <div className="absolute w-[380px] h-[380px] rounded-full bg-[#E56B2E]/20 blur-[90px] -top-16 -right-16 pointer-events-none" />
-          <div className="absolute w-[420px] h-[420px] rounded-full bg-[#6E56CF]/25 blur-[100px] -bottom-24 -left-20 pointer-events-none" />
+          <div className="absolute w-[360px] h-[360px] rounded-full bg-[#E56B2E]/[0.07] blur-[100px] -top-16 -right-16 pointer-events-none" />
+          <div className="absolute w-[400px] h-[400px] rounded-full bg-[#6E56CF]/[0.09] blur-[110px] -bottom-24 -left-20 pointer-events-none" />
 
           <div className="relative flex items-center justify-center">
-            <span className="absolute w-24 h-24 rounded-3xl border-2 border-[#E56B2E]/50 anim-intro-ring" />
+            <span className="absolute w-24 h-24 rounded-3xl border-2 border-[#E56B2E]/35 anim-intro-ring" />
             <img
               src="/assets/aistudio/orbit-resmi-tilki-logo_fc5e8412.png"
               alt=""
-              className="relative w-20 h-20 rounded-3xl object-cover shadow-[0_20px_50px_rgba(0,0,0,0.45)] ring-4 ring-white/15 anim-intro-logo"
+              className="relative w-20 h-20 rounded-3xl object-cover shadow-[0_20px_50px_rgba(0,0,0,0.45)] ring-4 ring-white/10 anim-intro-logo"
             />
           </div>
 
@@ -232,23 +305,23 @@ export function AuthScreen() {
       )}
 
       {/* Left editorial photography column harmonized with logo indigo */}
-      <div className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[#1B1345]">
+      <div className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[#140E33]">
         {!heroFailed ? (
           <img
             src={authHeroImg}
             alt="Topluluk üyeleri bir arada sohbet ediyor"
             referrerPolicy="no-referrer"
             onError={() => setHeroFailed(true)}
-            className={`absolute inset-0 w-full h-full object-cover ${
+            className={`absolute inset-0 w-full h-full object-cover brightness-[0.82] saturate-[0.9] ${
               introPhase !== 'show' ? 'anim-hero-zoom' : 'scale-[1.09]'
             }`}
           />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-[#1B1345] via-[#2A1D66] to-[#34237A]" />
+          <div className="absolute inset-0 bg-gradient-to-br from-[#140E33] via-[#1F154D] to-[#2B1D63]" />
         )}
 
-        <div className="absolute inset-0 bg-gradient-to-t from-[#1B1345]/92 via-[#241957]/52 to-[#1B1345]/30" />
-        <div className="absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-[#E56B2E]/18 blur-[90px] pointer-events-none anim-ambient-drift" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#120D2E]/95 via-[#1B1345]/68 to-[#120D2E]/55" />
+        <div className="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-[#E56B2E]/[0.06] blur-[100px] pointer-events-none anim-ambient-drift" />
 
         <div
           className={`relative z-10 p-12 xl:p-14 ${
@@ -333,6 +406,20 @@ export function AuthScreen() {
             noValidate
             className="space-y-3.5 anim-field-swap"
           >
+            {/* Anti-bot honeypot field hidden from human users */}
+            <div aria-hidden="true" className="absolute -left-[9999px] top-auto w-px h-px overflow-hidden">
+              <label htmlFor="auth-company-website">Web sitesi</label>
+              <input
+                id="auth-company-website"
+                name="company_website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
+            </div>
+
             {mode === 'register' && (
               <>
                 <div>
@@ -414,9 +501,17 @@ export function AuthScreen() {
                   >
                     Şifre
                   </label>
-                  {mode === 'register' && password.length > 0 && password.length < LIMITS.PASSWORD_MIN && (
-                    <span className="text-[11px] text-[#8A889E]">
-                      En az {LIMITS.PASSWORD_MIN} karakter
+                  {mode === 'register' && passwordStrength && passwordStrength.score > 0 && (
+                    <span
+                      className={`text-[11px] font-medium ${
+                        passwordStrength.score <= 1
+                          ? 'text-red-600'
+                          : passwordStrength.score === 2
+                            ? 'text-amber-600'
+                            : 'text-emerald-600'
+                      }`}
+                    >
+                      {passwordStrength.label}
                     </span>
                   )}
                 </div>
@@ -425,9 +520,14 @@ export function AuthScreen() {
                     id="auth-password"
                     type={showPassword ? 'text' : 'password'}
                     autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    maxLength={LIMITS.PASSWORD_MAX}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={mode === 'register' ? 'En az 6 karakter' : 'Şifreniz'}
+                    placeholder={
+                      mode === 'register'
+                        ? `En az ${LIMITS.PASSWORD_REGISTER_MIN} karakter, harf ve rakam`
+                        : 'Şifreniz'
+                    }
                     className="w-full h-11 px-3.5 pr-11 text-sm bg-[#FAFAFC] border border-[#E0E0EA] rounded-xl text-[#1E1B2E] placeholder:text-[#9896A8] focus:bg-white focus:outline-none focus:border-[#34237A] focus:ring-3 focus:ring-[#34237A]/12 transition-all"
                   />
                   <button
@@ -439,12 +539,30 @@ export function AuthScreen() {
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                {mode === 'register' && passwordStrength && passwordStrength.score > 0 && (
+                  <div className="mt-2 grid grid-cols-4 gap-1.5" aria-hidden="true">
+                    {[1, 2, 3, 4].map((step) => (
+                      <div
+                        key={step}
+                        className={`h-1 rounded-full transition-colors ${
+                          passwordStrength.score >= step
+                            ? passwordStrength.score <= 1
+                              ? 'bg-red-500'
+                              : passwordStrength.score === 2
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                            : 'bg-[#E6E6EE]'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
             <button
               type="submit"
-              disabled={isBusy}
+              disabled={isBusy || (mode === 'reset' && resetCooldown > 0)}
               className="w-full h-11 mt-1 flex items-center justify-center bg-[#34237A] hover:bg-[#291A63] active:scale-[0.985] text-white text-sm font-medium rounded-xl shadow-[0_8px_20px_-10px_rgba(52,35,122,0.75)] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34237A]"
             >
               {submitting ? (
@@ -453,6 +571,8 @@ export function AuthScreen() {
                 'Giriş Yap'
               ) : mode === 'register' ? (
                 'Hesap Oluştur'
+              ) : resetCooldown > 0 ? (
+                `Tekrar gönder (${resetCooldown} sn)`
               ) : (
                 'Bağlantı Gönder'
               )}

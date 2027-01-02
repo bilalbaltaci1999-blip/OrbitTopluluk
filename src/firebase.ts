@@ -17,6 +17,7 @@ export const db = initializeFirestore(
   firebaseConfig.firestoreDatabaseId,
 );
 export const auth = getAuth(app);
+auth.languageCode = 'tr';
 
 export async function reconnectFirestore(): Promise<void> {
   try {

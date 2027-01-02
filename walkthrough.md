@@ -1,89 +1,91 @@
 # Security Summary
 
-**Reviewed Files**: 22
-**Issues Resolved**: 5
+**Reviewed Files**: 26
+**Issues Resolved**: 6
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
 |---|---|---|---|---|---|---|
-| Friends-Only Story Access Leak | `firestore.rules` | 378 | Any signed-in verified user could read or list stories marked as `friends`, even if they had no mutual relationship with the author. | High | Fixed | Restricted `friends` and `close_friends` story reads and queries to users listed in `allowedViewerIds`, and populated `allowedViewerIds` with mutual friends on the client. |
-| Wildcard Cross-Origin Messaging | `src/components/StoryViewerModal.tsx` | 242 | YouTube playback commands were sent via `postMessage(..., '*')`, allowing any iframe origin in the slot to receive messages. | Medium | Fixed | Scoped `postMessage` `targetOrigin` strictly to `'https://www.youtube.com'`. |
-| Unverified Chat Message Deletion | `firestore.rules` | 368 | Chat message deletion checked sender ownership without confirming the sender remained a member of the parent `/chats/{chatId}` document. | Medium | Fixed | Added `exists` and parent chat `memberIds` membership verification to the message delete rule. |
-| Unchecked Array Elements & Counters | `firestore.rules` | 100 | List fields (`memberIds`, `allowedViewerIds`, `storyIds`) only checked list type/size, and `deletePost` could try to decrement `postsCount` below `0`. | Low | Fixed | Added ID format element checks on list fields in `firestore.rules` and added a positive-count check in `src/services/socialService.ts` before decrementing `postsCount`. |
-| Follow Graph Validation | `firestore.rules` | 440 | Newly added follow connections needed protection against self-follows, spoofed `followerId`, and non-existent targets. | High | Fixed | Enforced deterministic `{followerId}_{followingId}` composite IDs, `followerId == request.auth.uid`, `followerId != followingId`, target profile existence, and immutable follow records. |
+| Oversized Chat Text & Delete Check | `firestore.rules` | 162, 578 | Any message up to 200 KB of arbitrary text passed the rule even when not an image message, and deleting a message no longer re-verified membership in the parent chat. | Medium | Fixed | Restricted payloads over 1,500 characters strictly to valid `[IMG]data:image/(jpeg|jpg|png|webp);base64,...` image messages (with optional caption) and re-added parent chat membership verification on message deletion. |
+| Weak Website Link Filtering | `src/lib/profileLinks.ts` | 14 | Profile website links used a standalone regex that did not block `localhost`, `.local`/`.internal` hostnames, ports, userinfo, or control characters. | Medium | Fixed | Replaced the standalone regex with the shared `isSafeExternalHttpsUrl` URL parser check. |
+| Unvalidated Chat Images & Story Audio in Service Layer | `src/services/socialService.ts` | 619, 770, 855 | `sendChatMessage` accepted `[IMG]` payloads without verifying the image URL format, and `createStory`/`updateStory` only truncated `audioURL` without re-validating supported HTTPS audio URLs. | Medium | Fixed | Added `validatePhotoUrl` for chat image payloads and `validateStoryAudioInput` for story audio URLs inside the service functions. |
+| QR Scanner Camera Loop & Unchecked Gallery File | `src/components/QrScannerView.tsx` | 71, 197 | `handleDecoded` depended on changing state and caused the live camera stream to stop and restart during scanning; gallery QR uploads skipped MIME/size checks and had no decode error handler. | Medium | Fixed | Stabilized scan gating with refs, capped invalid decoded text display at 160 characters, added image MIME and 15 MB size checks, scaled large images before decoding, and revoked temporary object URLs cleanly. |
+| Blocked List Gaps & Mobile Export Reliability | `src/components/SettingsView.tsx` | 428, 510 | Blocked user IDs outside the first 100 loaded members were hidden in Settings even though the badge counted them, and `URL.revokeObjectURL` ran synchronously after download click. | Low | Fixed | Added fallback rows with unblock actions for any blocked UID not in the loaded member slice, delayed `revokeObjectURL` by 1 second for mobile browsers, and reset confirmation states on navigation. |
+| Untyped Browser Translation & Timer Cleanup | `src/lib/translate.ts`, `src/components/VerticalFeedView.tsx` | 7, 130 | Device translation used an unchecked `any` cast without guarding empty input or partial APIs; feed toast timeout was not cleared on unmount. | Low | Fixed | Replaced `any` with typed interfaces, guarded empty input and missing `.create` methods, and cleared the toast timer on unmount. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
-| Private PII Isolation | `firestore.rules` | User email records in `/users/{userId}` can only be read or updated by the owning user; public `/profiles/{userId}` documents hold no email or private PII. |
-| Safe URL & Media Handling | `src/lib/validation.ts`, `src/lib/storyAudio.ts` | Profile photos and story media/audio links enforce strict `https://` allowlists and provider URL parsing; zero raw HTML injection sinks exist in the UI. |
-| Dependency Security | `package.json`, `bun.lock` | `bun audit` verified 0 known vulnerabilities across 441 installed packages. |
-| Atomic Likes & Counts | `firestore.rules`, `src/services/socialService.ts` | Likes require a matched write batch (`getAfter`/`existsAfter`) so `likesCount` cannot be arbitrarily inflated. |
+| Private User Data Isolation | `firestore.rules` | Email and account metadata in `/users/{userId}` remain strictly owner-only; public `/profiles/{userId}` records hold no private PII. |
+| Safe Rendering & Messaging | `src/components/StoryViewerModal.tsx`, `src/components/ProfileLinks.tsx` | Zero raw HTML sinks (`innerHTML`, `dangerouslySetInnerHTML`); YouTube `postMessage` calls restrict `targetOrigin` strictly to `https://www.youtube.com`; external links include `noopener noreferrer`. |
+| Blueprint Synchronization | `firebase-blueprint.json` | Updated `PublicProfile` schema to match the five profile link fields (`website`, `instagram`, `tiktok`, `youtube`, `x`) enforced in `firestore.rules`. |
+| Dependency Security | `package.json`, `bun.lock` | `bun audit` checked 452 packages and found 0 known vulnerabilities. |
+| Auth & Atomic Writes | `firestore.rules`, `src/services/socialService.ts` | Verified email is enforced on reads/writes, follows enforce deterministic `{followerId}_{followingId}` IDs and prevent self-follows, and likes/comments enforce atomic batch counter updates. |
 
 ## PoC Verification
 
-### 1. Non-Friend Reading a Friends-Only Story
+### 1. Oversized Non-Image Chat Message & Non-Member Delete
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Missing Per-User Access Check on Friends Stories |
-| Impact | High |
-| Affected File | `firestore.rules:378-391` |
-| Test Scenario | Verified user `uid_stranger` runs a Firestore `list` or `get` request for `/stories/{storyId}` where `visibility == 'friends'` authored by `uid_alice` (with `allowedViewerIds: ['uid_bob']`). |
-
-#### How It Was Fixed
-Removed the blanket `resource.data.visibility == 'friends'` allowance in `firestore.rules` and required `request.auth.uid in resource.data.allowedViewerIds` for both `get` and `list`.
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | `uid_stranger` queries `/stories` with `visibility == 'friends'` | Request enters `match /stories/{storyId}` (`allow list`) |
-| 2 | Firestore checks `visibility == 'public'` (false), `authorId == 'uid_stranger'` (false), and `'uid_stranger' in resource.data.allowedViewerIds` (false) | Access condition evaluates to `false` |
-| 3 | Firestore rejects the read | **`PERMISSION_DENIED`** |
-
-#### Conclusion
-**Fix Verified** - Only the author and explicit mutual/selected viewer IDs in `allowedViewerIds` can query or read `friends` stories.
-
-### 2. Cross-Origin Wildcard `postMessage` on YouTube Player
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Permissive `postMessage` Target Origin |
+| Issue Type | Missing Payload Format Restriction & Membership Check |
 | Impact | Medium |
-| Affected File | `src/components/StoryViewerModal.tsx:242-254,619-636` |
-| Test Scenario | Unmute command `{ event: 'command', func: 'unMute' }` dispatched when toggling sound on a YouTube-backed story. |
+| Affected File | `firestore.rules:162-166, 578-583` |
+| Test Scenario | A verified user sends a 100 KB plain-text message inside a group chat, or attempts to delete an old message after losing chat membership. |
 
 #### How It Was Fixed
-Replaced `'*'` with `'https://www.youtube.com'` in all `ytIframeRef.current?.contentWindow.postMessage(...)` calls and enforced YouTube embed URLs via `parseStoryAudioURL`.
+Added an RE2 format check requiring messages longer than 1,500 characters to match a valid `[IMG]data:image/...` payload, and verified parent chat membership in `allow delete`.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | User taps the unmute button on a YouTube story | Sound toggle handler invokes `win.postMessage(...)` |
-| 2 | Browser checks iframe origin against explicit `targetOrigin` (`'https://www.youtube.com'`) | Non-YouTube origins are rejected by browser SOP |
-| 3 | Final result | **Handled Safely** |
+| 1 | Oversized plain-text write enters `isValidChatMessage` | `data.text.size() <= 1500` is false and `[IMG]data:image/...` regex fails |
+| 2 | Delete request enters `match /chats/{chatId}/messages/{messageId}` | Checks `request.auth.uid in get(/chats/{chatId}).data.memberIds` |
+| 3 | Final result | **`PERMISSION_DENIED`** |
 
 #### Conclusion
-**Fix Verified** - Playback control messages are strictly confined to `https://www.youtube.com`.
+**Fix Verified** - Only normal-length text or properly formatted image payloads are accepted, and only current chat members can delete their own messages.
 
-### 3. Spoofed Follow or Self-Follow Write
+### 2. Unsafe Website URL in Profile Links
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Relationship Spoofing / Self-Follow |
-| Impact | High |
-| Affected File | `firestore.rules:440-457` |
-| Test Scenario | Verified user `uid_attacker` attempts `POST /follows/uid_victim_uid_target` or `POST /follows/uid_attacker_uid_attacker`. |
+| Issue Type | Incomplete URL Validation |
+| Impact | Medium |
+| Affected File | `src/lib/profileLinks.ts:21` |
+| Test Scenario | Submitting `https://localhost.local/test` or `https://user:pass@example.com` as a profile website link. |
 
 #### How It Was Fixed
-Added deterministic document ID validation (`{followerId}_{followingId}`), owner check (`incoming().followerId == request.auth.uid`), distinct user check (`followerId != followingId`), and profile existence checks.
+Delegated website validation directly to `isSafeExternalHttpsUrl` in `src/lib/validation.ts`.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Write reaches `match /follows/{followId}` (`allow create`) | Validation checks `isValidFollow(incoming(), followId)` |
-| 2 | Self-follow fails `data.followerId != data.followingId`; spoofed ID fails `incoming().followerId == request.auth.uid` | Access condition evaluates to `false` |
-| 3 | Firestore rejects the write | **`PERMISSION_DENIED`** |
+| 1 | User input enters `normalizeLink('website', raw)` | Prefixed with `https://` if scheme absent |
+| 2 | `isSafeExternalHttpsUrl(value)` parses URL and checks protocol, credentials, port, host, and control chars | Rejects `localhost`, `.local`, `.internal`, ports, userinfo, and raw IPv4 |
+| 3 | Final result | **Returns `null` (Rejected)** |
 
 #### Conclusion
-**Fix Verified** - Users can only create follow edges from their own verified UID to another existing member profile.
+**Fix Verified** - Profile website links use strict URL parsing consistent with the rest of the application.
+
+### 3. Malformed `[IMG]` Chat Payload or Invalid Story Audio URL via Service Layer
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Missing Service-Layer Input Validation |
+| Impact | Medium |
+| Affected File | `src/services/socialService.ts:619, 770, 855` |
+| Test Scenario | Calling `sendChatMessage` with `[IMG]javascript:alert(1)` or `createStory` with `audioURL: "http://example.com/a.mp3"`. |
+
+#### How It Was Fixed
+Added `validatePhotoUrl` for `[IMG]` headers in `sendChatMessage` and `validateStoryAudioInput` in `createStory`/`updateStory`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Payload enters `sendChatMessage` or `createStory`/`updateStory` | URL extracted and trimmed |
+| 2 | Validation function runs before Firestore batch creation | Fails check and throws Turkish validation error |
+| 3 | Final result | **Blocked Before Write** |
+
+#### Conclusion
+**Fix Verified** - Invalid media and audio links are rejected before any Firestore write is attempted.

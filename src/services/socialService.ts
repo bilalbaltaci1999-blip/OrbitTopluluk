@@ -37,10 +37,17 @@ import type {
   StoryTheme,
   StoryVisibility,
 } from '../types';
-import { getIdentityChangeCooldown, LIMITS } from '../lib/validation';
+import { getIdentityChangeCooldown, LIMITS, validatePhotoUrl } from '../lib/validation';
 import { EXPIRY_DURATION_MS, isStoryExpired } from '../lib/expiration';
 import { isPresetBanner } from '../lib/profileBanners';
 import { parseReply } from '../lib/chatReply';
+import { validateStoryAudioInput } from '../lib/storyAudio';
+import {
+  assertActionAllowed,
+  checkContentSafety,
+  recordSafeAction,
+  SafetyError,
+} from '../lib/contentSafety';
 
 function isTransientOfflineError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -374,9 +381,11 @@ export async function createPost(params: {
   content: string;
   category: PostCategory;
 }): Promise<PostItem> {
+  const safeContent = params.content.trim().slice(0, LIMITS.POST_CONTENT_MAX);
+  assertActionAllowed('post', safeContent);
+
   const postRef = doc(collection(db, 'posts'));
   const profileRef = doc(db, 'profiles', params.profile.uid);
-  const safeContent = params.content.trim().slice(0, LIMITS.POST_CONTENT_MAX);
 
   const batch = writeBatch(db);
   batch.set(postRef, {
@@ -400,6 +409,7 @@ export async function createPost(params: {
 
   try {
     await batch.commit();
+    recordSafeAction('post', safeContent);
     const createdSnap = await getDoc(postRef);
     return createdSnap.data() as PostItem;
   } catch (error) {
@@ -414,6 +424,8 @@ export async function updatePost(params: {
 }): Promise<void> {
   const path = `posts/${params.postId}`;
   const safeContent = params.content.trim().slice(0, LIMITS.POST_CONTENT_MAX);
+  const safetyErr = checkContentSafety(safeContent);
+  if (safetyErr) throw new SafetyError(safetyErr);
   try {
     await updateDoc(doc(db, 'posts', params.postId), {
       content: safeContent,
@@ -607,6 +619,7 @@ export async function sendChatMessage(params: {
   let trimmed = rawTrimmed;
   let previewText = rawTrimmed.slice(0, 240);
 
+  let safetyCheckText = '';
   if (isImageMsg) {
     const rest = rawTrimmed.slice(5);
     const newlineIdx = rest.indexOf('\n');
@@ -616,6 +629,10 @@ export async function sendChatMessage(params: {
     if (!urlPart || header.length > LIMITS.CHAT_MESSAGE_MAX) {
       throw new Error('Fotoğraf boyutu sohbet mesajı sınırını aşıyor.');
     }
+    const photoErr = validatePhotoUrl(urlPart, LIMITS.CHAT_MESSAGE_MAX);
+    if (photoErr) {
+      throw new Error(photoErr);
+    }
     const maxCaptionLen = Math.max(
       0,
       Math.min(380, LIMITS.CHAT_MESSAGE_MAX - header.length - 1),
@@ -624,12 +641,15 @@ export async function sendChatMessage(params: {
       maxCaptionLen > 0 ? rawCaption.slice(0, maxCaptionLen).trim() : '';
     trimmed = safeCaption ? `${header}\n${safeCaption}` : header;
     previewText = safeCaption ? `Fotoğraf: ${safeCaption}`.slice(0, 240) : '[IMG]';
+    safetyCheckText = safeCaption;
   } else {
     // Yanıt başlığı için ek pay bırakılır
     trimmed = rawTrimmed.slice(0, parseReply(rawTrimmed).reply ? 1200 : 1000);
     previewText = parseReply(trimmed).body.slice(0, 240);
+    safetyCheckText = parseReply(trimmed).body;
   }
   if (!trimmed) return;
+  assertActionAllowed('chat', safetyCheckText);
 
   const chatRef = doc(db, 'chats', params.chatId);
   const messageRef = doc(collection(db, 'chats', params.chatId, 'messages'));
@@ -654,6 +674,7 @@ export async function sendChatMessage(params: {
 
   try {
     await batch.commit();
+    recordSafeAction('chat', safetyCheckText || '[img]');
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `chats/${params.chatId}/messages`);
   }
@@ -766,8 +787,13 @@ export async function createStory(params: {
 }): Promise<StoryItem> {
   const storyRef = doc(collection(db, 'stories'));
   const safeText = params.text.trim().slice(0, 280);
+  assertActionAllowed('story', safeText);
   const safeImageURL = params.imageURL.trim().slice(0, LIMITS.IMAGE_DATA_MAX);
   const safeAudioURL = (params.audioURL ?? '').trim().slice(0, LIMITS.PHOTO_URL_MAX);
+  if (safeAudioURL) {
+    const audioErr = validateStoryAudioInput(safeAudioURL);
+    if (audioErr) throw new Error(audioErr);
+  }
   const safeAudioTitle = (params.audioTitle ?? '').trim().slice(0, 80);
   const expiresAt = Timestamp.fromMillis(Date.now() + EXPIRY_DURATION_MS);
 
@@ -789,6 +815,7 @@ export async function createStory(params: {
 
   try {
     await batch.commit();
+    recordSafeAction('story', safeText);
     const createdSnap = await getDoc(storyRef);
     return createdSnap.data() as StoryItem;
   } catch (error) {
@@ -846,13 +873,21 @@ export async function updateStory(params: {
     allowedViewerIds?: string[];
   } = {};
   if (typeof params.text === 'string') {
-    patch.text = params.text.trim().slice(0, 280);
+    const nextText = params.text.trim().slice(0, 280);
+    const safetyErr = checkContentSafety(nextText);
+    if (safetyErr) throw new SafetyError(safetyErr);
+    patch.text = nextText;
   }
   if (params.visibility) {
     patch.visibility = params.visibility;
   }
   if (typeof params.audioURL === 'string') {
-    patch.audioURL = params.audioURL.trim().slice(0, LIMITS.PHOTO_URL_MAX);
+    const nextAudio = params.audioURL.trim().slice(0, LIMITS.PHOTO_URL_MAX);
+    if (nextAudio) {
+      const audioErr = validateStoryAudioInput(nextAudio);
+      if (audioErr) throw new Error(audioErr);
+    }
+    patch.audioURL = nextAudio;
   }
   if (typeof params.audioTitle === 'string') {
     patch.audioTitle = params.audioTitle.trim().slice(0, 80);
@@ -1115,6 +1150,7 @@ export async function createPostComment(params: {
 }): Promise<PostComment> {
   const safeText = params.text.trim().slice(0, 500);
   if (!safeText) throw new Error('Yorum boş olamaz.');
+  assertActionAllowed('comment', safeText);
   const commentRef = doc(collection(db, 'posts', params.postId, 'comments'));
   const path = `posts/${params.postId}/comments/${commentRef.id}`;
   try {
@@ -1130,6 +1166,7 @@ export async function createPostComment(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    recordSafeAction('comment', safeText);
     const created = await getDoc(commentRef);
     return created.data() as PostComment;
   } catch (error) {
@@ -1261,17 +1298,25 @@ export async function submitPostReport(params: {
   reporterId: string;
   reason: string;
 }): Promise<void> {
-  const reportRef = doc(collection(db, 'postReports'));
-  const path = `postReports/${reportRef.id}`;
+  const reportId = `${params.postId}_${params.reporterId}`;
+  const reportRef = doc(db, 'postReports', reportId);
+  const path = `postReports/${reportId}`;
   try {
     await setDoc(reportRef, {
-      id: reportRef.id,
+      id: reportId,
       postId: params.postId,
       reporterId: params.reporterId,
       reason: (params.reason.trim() || 'Uygunsuz içerik').slice(0, 120),
       createdAt: serverTimestamp(),
     });
   } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code: unknown }).code)
+        : '';
+    if (code === 'permission-denied' || code === 'already-exists') {
+      throw new Error('Bu gönderiyi zaten şikâyet ettiniz. İnceleme ekibimiz kontrol edecek.');
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }

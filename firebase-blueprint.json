@@ -118,6 +118,44 @@
         "profileViewsEnabled": {
           "type": "boolean",
           "description": "Whether profile view history is enabled for this user."
+        },
+        "website": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Optional HTTPS website link."
+        },
+        "instagram": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 50,
+          "pattern": "^[A-Za-z0-9._-]*$",
+          "description": "Optional Instagram handle."
+        },
+        "tiktok": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 50,
+          "pattern": "^[A-Za-z0-9._-]*$",
+          "description": "Optional TikTok handle."
+        },
+        "youtube": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 50,
+          "pattern": "^[A-Za-z0-9._-]*$",
+          "description": "Optional YouTube handle."
+        },
+        "x": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 50,
+          "pattern": "^[A-Za-z0-9._-]*$",
+          "description": "Optional X handle."
+        },
+        "isMuted": {
+          "type": "boolean",
+          "description": "Admin-controlled read-only moderation flag blocking posts, comments, stories, and messages."
         }
       },
       "required": ["uid", "username", "displayName", "bio", "location", "photoURL", "visibility", "postsCount", "createdAt", "updatedAt"]
@@ -718,9 +756,192 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp of submission."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved", "dismissed"],
+          "description": "Current moderation workflow status of the report."
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin who reviewed this report."
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the report was reviewed."
+        },
+        "resolutionNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional moderation note describing the action taken."
         }
       },
       "required": ["id", "postId", "reporterId", "reason", "createdAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Authorized delegated administrator role document managed strictly by the owner admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the delegated admin."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "moderator"],
+          "description": "Assigned administrative role tier."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional human-readable label or email note for the admin."
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the owner admin who granted this role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the role was granted."
+        }
+      },
+      "required": ["uid", "role", "label", "grantedBy", "createdAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Global platform configuration and live announcement banner managed by admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["app"],
+          "description": "Singleton config document ID."
+        },
+        "announcementEnabled": {
+          "type": "boolean",
+          "description": "Whether the platform announcement banner is active."
+        },
+        "announcementTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Short headline for the live announcement banner."
+        },
+        "announcementBody": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 320,
+          "description": "Body message for the live announcement banner."
+        },
+        "announcementTone": {
+          "type": "string",
+          "enum": ["info", "warning", "maintenance"],
+          "description": "Semantic visual tone of the banner."
+        },
+        "maintenanceMode": {
+          "type": "boolean",
+          "description": "Whether non-admin users see a maintenance screen."
+        },
+        "registrationOpen": {
+          "type": "boolean",
+          "description": "Whether new account onboarding is currently open."
+        },
+        "postingOpen": {
+          "type": "boolean",
+          "description": "Whether non-admin users can publish posts, comments, and stories."
+        },
+        "messagingOpen": {
+          "type": "boolean",
+          "description": "Whether non-admin users can send chat messages."
+        },
+        "slowModeSeconds": {
+          "type": "integer",
+          "description": "Optional cooldown interval in seconds between user actions (0-300)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin who last saved system config."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last config update."
+        }
+      },
+      "required": ["id", "announcementEnabled", "announcementTitle", "announcementBody", "announcementTone", "maintenanceMode", "registrationOpen", "updatedBy", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Append-only tamper-proof audit trail of administrative moderation and configuration actions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Audit log document ID."
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin performing the action."
+        },
+        "actorLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Display label or email of the admin actor."
+        },
+        "action": {
+          "type": "string",
+          "enum": ["delete_post", "delete_story", "delete_comment", "delete_highlight", "update_profile", "resolve_report", "dismiss_report", "delete_report", "update_config", "grant_admin", "revoke_admin"],
+          "description": "Machine-readable moderation action identifier."
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["post", "story", "comment", "highlight", "profile", "report", "config", "admin"],
+          "description": "Resource type targeted by the action."
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID of the targeted resource."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Human-readable Turkish summary of the action."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the audit log entry was written."
+        }
+      },
+      "required": ["id", "actorUid", "actorLabel", "action", "targetType", "targetId", "summary", "createdAt"]
     }
   },
   "firestore": {
@@ -778,7 +999,19 @@
     },
     "/postReports/{reportId}": {
       "schema": { "$ref": "#/entities/PostReport" },
-      "description": "Write-only post moderation reports submitted by verified users."
+      "description": "User-submitted post moderation reports readable and manageable strictly by admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Authorized delegated administrator role documents managed strictly by the owner admin."
+    },
+    "/systemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Global platform configuration and live announcement banner."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable append-only audit log of all administrative actions."
     }
   }
 }

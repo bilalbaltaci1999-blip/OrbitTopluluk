@@ -12,6 +12,7 @@ import {
 import { auth } from '../firebase';
 import {
   LIMITS,
+  isDisposableEmail,
   normalizeUsername,
   validateDisplayName,
   validatePhotoUrl,
@@ -164,6 +165,11 @@ export function OnboardingScreen({ user, onComplete }: OnboardingScreenProps) {
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
+
+    if (isDisposableEmail(user.email || '')) {
+      setError('Geçici veya tek kullanımlık e-posta adresleriyle profil oluşturulamaz. Lütfen kalıcı bir e-posta adresiyle giriş yapın.');
+      return;
+    }
 
     const nameErr = validateDisplayName(displayName);
     if (nameErr) {
