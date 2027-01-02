@@ -58,7 +58,7 @@ export function SharePostSheet({
   const shareUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/?post=${post.id}`
-      : `https://orbitsohbet.app/?post=${post.id}`;
+      : `https://orbit-topluluk.vercel.app/?post=${post.id}`;
   const shareText = `${post.authorName} (@${post.authorUsername}): "${post.content}"\n${shareUrl}`;
 
   useEffect(() => {

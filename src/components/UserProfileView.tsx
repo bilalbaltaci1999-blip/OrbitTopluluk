@@ -314,7 +314,7 @@ export function UserProfileView({
   const profileUrl =
     typeof window !== 'undefined' && window.location.origin
       ? `${window.location.origin}/@${activeUser.username}`
-      : `https://orbitsohbet.app/@${activeUser.username}`;
+      : `https://orbit-topluluk.vercel.app/@${activeUser.username}`;
   const shareText = `${activeUser.displayName} (@${activeUser.username}) profiline göz at!\n${profileUrl}`;
 
   const notificationsActive =

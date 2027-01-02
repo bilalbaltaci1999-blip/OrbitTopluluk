@@ -394,7 +394,7 @@ export function ProfileView({
     const origin =
       typeof window !== 'undefined' && window.location.origin
         ? window.location.origin
-        : 'https://orbitsohbet.app';
+        : 'https://orbit-topluluk.vercel.app';
     try {
       await navigator.clipboard.writeText(`${origin}/@${profile.username}`);
       setToast('Profil bağlantısı kopyalandı.');

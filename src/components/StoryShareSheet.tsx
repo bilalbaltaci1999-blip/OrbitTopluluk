@@ -115,7 +115,7 @@ export function StoryShareSheet({
   const origin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
-      : 'https://orbitsohbet.app';
+      : 'https://orbit-topluluk.vercel.app';
   const shareUrl = `${origin}/@${story.authorUsername}?story=${encodeURIComponent(story.id)}`;
   const shareSnippet = story.text.trim()
     ? story.text.trim().slice(0, 140)

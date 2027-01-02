@@ -119,7 +119,7 @@ export function ProfileQrModal({ profile, onClose }: ProfileQrModalProps) {
     const origin =
       typeof window !== 'undefined' && window.location.origin
         ? window.location.origin
-        : 'https://orbitsohbet.app';
+        : 'https://orbit-topluluk.vercel.app';
     return `${origin}/@${profile.username}`;
   }, [profile.username]);
 

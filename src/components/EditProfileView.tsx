@@ -92,12 +92,12 @@ export function EditProfileView({
   const profileHost =
     typeof window !== 'undefined' && window.location.host
       ? window.location.host
-      : 'orbitsohbet.app';
+      : 'orbit-topluluk.vercel.app';
   const profileDisplayUrl = `${profileHost}/@${profile.username}`;
   const profileCopyUrl =
     typeof window !== 'undefined' && window.location.origin
       ? `${window.location.origin}/@${profile.username}`
-      : `https://orbitsohbet.app/@${profile.username}`;
+      : `https://orbit-topluluk.vercel.app/@${profile.username}`;
 
   useEffect(() => {
     if (!toast) return;
