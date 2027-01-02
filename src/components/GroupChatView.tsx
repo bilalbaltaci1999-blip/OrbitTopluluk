@@ -65,6 +65,7 @@ import { compressChatImageFile, recompressChatDataImageUrl } from '../lib/imageU
 import { mapFirestoreError } from '../lib/firestoreErrors';
 import { validatePhotoUrl } from '../lib/validation';
 import { buildReplyText, parseReply } from '../lib/chatReply';
+import { translateToTurkish } from '../lib/translate';
 import type { ChatMessage, GroupChat, PostItem, PublicProfile, StoryItem } from '../types';
 import { Avatar } from './Avatar';
 import { UserProfileView } from './UserProfileView';
@@ -256,14 +257,29 @@ export function GroupChatView({
     return body.replace(SHARED_POST_PREFIX, '').replace(SHARED_STORY_PREFIX, '');
   };
 
-  const handleTranslate = (msg: ChatMessage) => {
-    const query = encodeURIComponent(translatableText(msg.text));
-    window.open(
-      `https://translate.google.com/?sl=auto&tl=tr&op=translate&text=${query}`,
-      '_blank',
-      'noopener,noreferrer',
-    );
+  // Çeviriler sohbetin içinde, mesajın altında gösterilir
+  const [translations, setTranslations] = useState<Record<string, string>>({});
+
+  const handleTranslate = async (msg: ChatMessage) => {
     setMenuMessage(null);
+    const remove = () =>
+      setTranslations((prev) => {
+        const next = { ...prev };
+        delete next[msg.id];
+        return next;
+      });
+    if (translations[msg.id]) {
+      remove();
+      return;
+    }
+    setTranslations((prev) => ({ ...prev, [msg.id]: 'Çevriliyor...' }));
+    try {
+      const result = await translateToTurkish(translatableText(msg.text));
+      setTranslations((prev) => ({ ...prev, [msg.id]: result }));
+    } catch {
+      remove();
+      setToast('Bu mesaj çevrilemedi.');
+    }
   };
 
   const cancelPress = () => {
@@ -1922,6 +1938,13 @@ export function GroupChatView({
                     </div>
                   )}
                 </div>
+                {translations[msg.id] && (
+                  <div className={`mt-1 flex ${isMine ? 'justify-end' : 'justify-start pl-9'}`}>
+                    <p className="max-w-[78%] rounded-xl border border-[#E6E6EE] bg-white px-3 py-1.5 text-[13.5px] leading-snug text-[#1E1B2E] whitespace-pre-wrap break-words">
+                      {translations[msg.id]}
+                    </p>
+                  </div>
+                )}
               </div>
             );
           })
@@ -1993,7 +2016,13 @@ export function GroupChatView({
                 },
               },
               ...(translatableText(menuMessage.text)
-                ? [{ label: 'Türkçeye çevir', Icon: Languages, run: () => handleTranslate(menuMessage) }]
+                ? [
+                    {
+                      label: translations[menuMessage.id] ? 'Çeviriyi gizle' : 'Türkçeye çevir',
+                      Icon: Languages,
+                      run: () => void handleTranslate(menuMessage),
+                    },
+                  ]
                 : []),
               {
                 label: parseImageMessage(parseReply(menuMessage.text).body) ? 'Bağlantıyı kopyala' : 'Kopyala',
